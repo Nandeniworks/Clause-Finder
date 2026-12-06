@@ -12,14 +12,25 @@ A contract review assistance tool that locates selected clause types, shows exac
 
 The role selector shown without Supabase configuration is a **local demonstration preview**, not login or access control.
 
-## Roles
+## Roles & Permission Matrix
 
-- **Paralegal:** check document organization and evidence; flag items for a lawyer.
-- **Contract manager:** review business terms and coordinate the approval path.
-- **Contracts counsel:** review contract wording and resolve or escalate legal issues.
-- **In-house counsel:** record the final legal decision.
+| Capability | Paralegal | Contract manager | Contracts counsel | In-house counsel |
+| --- | :---: | :---: | :---: | :---: |
+| View organization matters & audit trail | Yes | Yes | Yes | Yes |
+| Upload contracts & run completeness check | Yes | Yes | No | No |
+| Flag findings for lawyer review | Yes | No | No | No |
+| Assign matters, deadlines & request missing docs | No | Yes | No | No |
+| Assess legal risk & propose wording (for human review) | No | No | Yes | Yes |
+| Escalate to in-house counsel / mark wording reviewed | No | No | Yes | No |
+| Record final legal decision / approval | No | No | No | Yes |
 
-Role membership is assigned in Supabase, not selected by the user. Database policies restrict organization data, and a database trigger protects final legal decisions.
+Role membership is assigned in Supabase (`organization_memberships`), never selected or changed by the user. Database RLS policies and triggers (`001_multiorg_review.sql` and `002_role_workflows_audit.sql`) enforce organization isolation, role boundaries, and immutable audit logging (`review_audit_logs`).
+
+### Verifying Each Role in the Deployed App
+1. **Paralegal:** Sign in, upload a contract or load the sample, run **Check contract**, save completeness status/supporting docs, and click **Flag for lawyer** (confirm final approval buttons are not shown).
+2. **Contract manager:** Sign in, open **Review queue & matters**, set assigned role, target deadline, workflow status, or missing-document request, and click **Save matter routing**; click **Send to contracts counsel** on a finding.
+3. **Contracts counsel:** Sign in, confirm upload/intake is disabled, open a matter from **Review queue**, set **Counsel risk assessment** and **Proposed wording**, and click **Mark wording reviewed** or **Escalate to in-house counsel**.
+4. **In-house counsel:** Sign in, view escalated matters & organization risks in **Review queue**, enter **Final decision rationale**, click **Record legal decision** or **Return for changes**, and verify the **Audit trail** records each step.
 
 ## Local setup
 
@@ -38,7 +49,7 @@ Open `http://127.0.0.1:5173`. Local clause matching works without an AI key. To 
 
 ## Supabase setup
 
-1. Create a Supabase project and apply [`supabase/migrations/001_multiorg_review.sql`](supabase/migrations/001_multiorg_review.sql) in its SQL Editor.
+1. Create a Supabase project and apply [`supabase/migrations/001_multiorg_review.sql`](supabase/migrations/001_multiorg_review.sql) followed by [`supabase/migrations/002_role_workflows_audit.sql`](supabase/migrations/002_role_workflows_audit.sql) in its SQL Editor (do not assume migrations have already been run in production).
 2. In **Supabase → Authentication → URL Configuration**, set:
    - **Site URL** (local): `http://127.0.0.1:5173` (or your deployed Vercel URL `https://<your-app>.vercel.app` when live).
    - **Redirect URLs** (add all addresses you use):

@@ -14,6 +14,11 @@ import {
   loadUserMemberships,
   parseAuthCallback
 } from './authHelpers.js';
+import {
+  can,
+  getRoleDashboardItems,
+  isValidMatterTransition
+} from './permissions.js';
 
 const roles = ['Paralegal', 'Contract manager', 'Contracts counsel', 'In-house counsel'];
 const roleInfo = {
@@ -64,6 +69,16 @@ function App() {
   const [sourceLink, setSourceLink] = useState('');
   const [persistenceMessage, setPersistenceMessage] = useState('');
   const [queue, setQueue] = useState({});
+  const [auditLogs, setAuditLogs] = useState([]);
+  const [matterState, setMatterState] = useState({
+    assignedRole: 'paralegal',
+    dueDate: '',
+    workflowStatus: 'intake',
+    completenessStatus: 'incomplete',
+    completenessNotes: '',
+    missingDocsRequested: '',
+    supportingDocsInput: ''
+  });
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('Upload a contract to begin. I’ll check it against the selected playbook and show the exact text I find.');
   const [error, setError] = useState('');
@@ -76,14 +91,44 @@ function App() {
   const membership = memberships.find(item => item.organization_id === activeOrgId) || memberships[0];
   const organizationId = membership?.organization_id;
   const effectiveRole = supabase ? roleNames[membership?.role] || '' : role;
+  const effectiveRoleCode = supabase ? (membership?.role || '') : roleCodes[role];
+
+  function addLocalAudit(actionType, fromStatus, toStatus, details = {}) {
+    setAuditLogs(prev => [
+      {
+        id: `${Date.now()}-${Math.random()}`,
+        review_id: savedReviewId || 'local',
+        actor_role: effectiveRoleCode,
+        action_type: actionType,
+        from_status: fromStatus,
+        to_status: toStatus,
+        details,
+        created_at: new Date().toISOString()
+      },
+      ...prev
+    ]);
+  }
 
   async function refreshTeamReviews() {
     if (!supabase || !organizationId) return;
-    const { data, error: err } = await supabase.from('contract_reviews')
-      .select('id,source_name,source_path,workflow_status,created_at,clause_findings(id,clause_id,clause_name,finding_status,evidence,factual_note,playbook_expectation,reviewer_note,assigned_role,workflow_status,final_legal_decision)')
+    let { data, error: err } = await supabase.from('contract_reviews')
+      .select('id,source_name,source_path,workflow_status,assigned_role,due_date,completeness_status,completeness_notes,missing_docs_requested,supporting_docs,created_at,clause_findings(id,clause_id,clause_name,finding_status,evidence,factual_note,playbook_expectation,reviewer_note,assigned_role,workflow_status,risk_level,proposed_language,final_legal_decision,final_decision_note)')
       .eq('organization_id', organizationId).order('created_at', { ascending: false });
+    if (err) {
+      // Fallback to 001 schema columns if migration 002 has not been applied yet
+      const fallback = await supabase.from('contract_reviews')
+        .select('id,source_name,source_path,workflow_status,created_at,clause_findings(id,clause_id,clause_name,finding_status,evidence,factual_note,playbook_expectation,reviewer_note,assigned_role,workflow_status,final_legal_decision)')
+        .eq('organization_id', organizationId).order('created_at', { ascending: false });
+      data = fallback.data;
+      err = fallback.error;
+    }
     if (err) setPersistenceMessage('Could not load organization reviews. Check the Supabase tables and access policies.');
     else setTeamReviews(data || []);
+
+    const { data: logs } = await supabase.from('review_audit_logs')
+      .select('id,review_id,finding_id,actor_role,action_type,from_status,to_status,details,created_at')
+      .eq('organization_id', organizationId).order('created_at', { ascending: false }).limit(30);
+    if (logs) setAuditLogs(logs);
   }
 
   React.useEffect(() => {
@@ -329,6 +374,9 @@ function App() {
     };
     const [status, assignedRole, finalDecision] = map[action] || ['pending',null,null];
     let savedNote = queue[active.clauseId]?.note || '';
+    const riskLevel = queue[active.clauseId]?.riskLevel || null;
+    const proposedLanguage = queue[active.clauseId]?.proposedLanguage || '';
+    const finalDecisionNote = queue[active.clauseId]?.finalDecisionNote || '';
     if (supabase) {
       const { data: finding, error: findingError } = await supabase.from('clause_findings').select('id').eq('review_id', savedReviewId).eq('clause_id', active.clauseId).single();
       if (findingError || !finding?.id) {
@@ -337,21 +385,87 @@ function App() {
       }
       const update = { workflow_status: status, reviewer_note: savedNote, updated_by: user.id, updated_at: new Date().toISOString() };
       if (assignedRole) update.assigned_role = roleCodes[assignedRole];
-      if (finalDecision) update.final_legal_decision = finalDecision;
+      if (can(effectiveRoleCode, 'editCounselFields')) {
+        if (riskLevel) update.risk_level = riskLevel;
+        update.proposed_language = proposedLanguage;
+      }
+      if (finalDecision) {
+        update.final_legal_decision = finalDecision;
+        update.final_decision_note = finalDecisionNote;
+      }
       const { error: saveError } = await supabase.from('clause_findings').update(update).eq('id', finding.id);
       if (saveError) { setPersistenceMessage('The action was not saved. Your role may not have permission for this step.'); return; }
       await refreshTeamReviews();
+    } else {
+      addLocalAudit(finalDecision ? 'final_decision' : 'status_changed', null, status, { clause_name: active.clauseName, risk_level: riskLevel, final_legal_decision: finalDecision });
     }
     setQueue(prev => ({ ...prev, [active.clauseId]: { ...(prev[active.clauseId] || {}), action, role: currentRole } }));
     setPersistenceMessage(supabase ? 'Handoff saved for your organization.' : 'This role action is a local preview; sign-in is needed to save it for a team.');
   }
 
+  async function saveCompletenessCheck() {
+    if (!can(effectiveRoleCode, 'runCompletenessCheck')) {
+      setPersistenceMessage('Your role cannot update document completeness.');
+      return;
+    }
+    const docsList = matterState.supportingDocsInput
+      .split(',')
+      .map(s => s.trim())
+      .filter(Boolean);
+    if (supabase && savedReviewId) {
+      const { error: err } = await supabase.from('contract_reviews').update({
+        completeness_status: matterState.completenessStatus,
+        completeness_notes: matterState.completenessNotes,
+        supporting_docs: docsList,
+        workflow_status: effectiveRoleCode === 'paralegal' ? 'paralegal_review' : matterState.workflowStatus
+      }).eq('id', savedReviewId);
+      if (err) { setPersistenceMessage(`Could not save completeness check (${err.message}).`); return; }
+      await refreshTeamReviews();
+    } else {
+      addLocalAudit('completeness_updated', null, matterState.completenessStatus, { supporting_docs: docsList });
+    }
+    setPersistenceMessage(supabase && savedReviewId ? 'Completeness check saved.' : 'Completeness check recorded in this browser preview.');
+  }
+
+  async function saveMatterWorkflow() {
+    if (!can(effectiveRoleCode, 'assignMatter')) {
+      setPersistenceMessage('Only a contract manager can assign matters or set deadlines.');
+      return;
+    }
+    if (!isValidMatterTransition(effectiveRoleCode, matterState.workflowStatus)) {
+      setPersistenceMessage('That workflow status is not permitted for your role.');
+      return;
+    }
+    if (supabase && savedReviewId) {
+      const { error: err } = await supabase.from('contract_reviews').update({
+        assigned_role: matterState.assignedRole,
+        due_date: matterState.dueDate || null,
+        workflow_status: matterState.workflowStatus,
+        missing_docs_requested: matterState.missingDocsRequested
+      }).eq('id', savedReviewId);
+      if (err) { setPersistenceMessage(`Could not save matter routing (${err.message}).`); return; }
+      await refreshTeamReviews();
+    } else {
+      addLocalAudit('matter_assigned', null, matterState.workflowStatus, { assigned_role: matterState.assignedRole, due_date: matterState.dueDate });
+    }
+    setPersistenceMessage(supabase && savedReviewId ? 'Matter routing and deadline saved.' : 'Matter routing updated in this browser preview.');
+  }
+
   function openTeamReview(review, clause) {
     const mapped = (review.clause_findings || []).map(f => ({ clauseId: f.clause_id, clauseName: f.clause_name, status: f.finding_status, evidence: f.evidence || [], factualNote: f.factual_note, expectedSummary: f.playbook_expectation, routedToQueue: !['approved','closed'].includes(f.workflow_status) }));
     setSavedReviewId(review.id); setSavedSourcePath(review.source_path || ''); setDoc({ fileName: review.source_name, pages: [], pageMappingReliable: true });
-    setResults(mapped); setSelected(clause.clause_id);
+    setResults(mapped); setSelected(clause?.clause_id || mapped[0]?.clauseId || '');
+    setMatterState({
+      assignedRole: review.assigned_role || 'paralegal',
+      dueDate: review.due_date || '',
+      workflowStatus: review.workflow_status || 'intake',
+      completenessStatus: review.completeness_status || 'incomplete',
+      completenessNotes: review.completeness_notes || '',
+      missingDocsRequested: review.missing_docs_requested || '',
+      supportingDocsInput: Array.isArray(review.supporting_docs) ? review.supporting_docs.join(', ') : ''
+    });
     const actionLabels = { flagged: 'Flagged for lawyer review', business_review: 'Sent for business review', legal_review: 'Escalated to in-house counsel', wording_reviewed: 'Wording reviewed', approved: 'Final legal decision recorded', returned_for_changes: 'Returned for changes' };
-    setQueue(prev => ({ ...prev, ...Object.fromEntries((review.clause_findings || []).map(f => [f.clause_id, { note: f.reviewer_note || '', action: actionLabels[f.workflow_status] || '', decision: f.final_legal_decision }])) }));
+    setQueue(prev => ({ ...prev, ...Object.fromEntries((review.clause_findings || []).map(f => [f.clause_id, { note: f.reviewer_note || '', riskLevel: f.risk_level || '', proposedLanguage: f.proposed_language || '', finalDecisionNote: f.final_decision_note || '', action: actionLabels[f.workflow_status] || '', decision: f.final_legal_decision }])) }));
     setView('review');
   }
 
@@ -388,9 +502,11 @@ function App() {
         <div className="section-top"><div><span className="step">01</span><div><h2>Start with a contract</h2><p>Choose a document, then tell me what to check.</p></div></div><button className="text-button" onClick={() => setPlaybookOpen(v => !v)}>{playbookOpen ? 'Hide playbook details' : 'Review playbook'}</button></div>
         <div className="chat-row"><div className="assistant-avatar">CF</div><div className="chat-message"><div className="chat-name">Clause Finder <span>assistant</span></div><p>{message}</p></div></div>
         <div className="intake-controls">
-          <label className="dropzone" htmlFor="contract-file"><span className="upload-icon">↑</span><span><strong>{doc ? 'Choose a different contract' : 'Choose a contract'}</strong><small>PDF, DOCX, or TXT · PDF gives exact page references</small></span><span className="choose-button">Browse files</span><input id="contract-file" type="file" accept=".pdf,.docx,.txt,application/pdf,text/plain,application/vnd.openxmlformats-officedocument.wordprocessingml.document" onChange={e => loadContract(e.target.files?.[0])}/></label>
-          <div className="intake-divider"><span>or</span></div>
-          <button className="sample-button" onClick={loadSample} disabled={busy}><span>▤</span><span><strong>Try the fictional sample</strong><small>Practice without using a real contract</small></span><b>→</b></button>
+          {can(effectiveRoleCode, 'uploadContract') ? <>
+            <label className="dropzone" htmlFor="contract-file"><span className="upload-icon">↑</span><span><strong>{doc ? 'Choose a different contract' : 'Choose a contract'}</strong><small>PDF, DOCX, or TXT · PDF gives exact page references</small></span><span className="choose-button">Browse files</span><input id="contract-file" type="file" accept=".pdf,.docx,.txt,application/pdf,text/plain,application/vnd.openxmlformats-officedocument.wordprocessingml.document" onChange={e => loadContract(e.target.files?.[0])}/></label>
+            <div className="intake-divider"><span>or</span></div>
+            <button className="sample-button" onClick={loadSample} disabled={busy}><span>▤</span><span><strong>Try the fictional sample</strong><small>Practice without using a real contract</small></span><b>→</b></button>
+          </> : <div className="alert">Contract upload and intake are restricted to <strong>Paralegal</strong> and <strong>Contract manager</strong> roles. Open an existing matter from <strong>Review queue</strong> to review findings.</div>}
         </div>
         {doc && <div className="document-chip"><span className="doc-icon">{doc.fileType === 'PDF' ? 'PDF' : doc.fileType === 'DOCX' ? 'DOCX' : 'TXT'}</span><span><strong>{doc.fileName}</strong><small>{doc.pages.length} pages · Original kept unchanged in memory · {doc.pageMappingReliable ? 'page references available' : 'page references estimated'}</small></span><button aria-label="Remove contract" onClick={() => { setDoc(null); setResults([]); setMessage('Upload a contract to begin. I’ll check it against the selected playbook and show the exact text I find.'); }}>×</button></div>}
         {error && <div className="alert error">{error}</div>}
@@ -401,7 +517,49 @@ function App() {
 
       {results.length > 0 && <>
         <div className="results-heading"><div><div className="eyebrow">02 · REVIEW FINDINGS</div><h2>Here’s what I found</h2><p>Select a row to inspect its source evidence and next step.</p></div><div className="result-count">{results.length} clause types checked</div></div>
-        {supabase && !savedReviewId && ['paralegal','contract_manager'].includes(membership.role) && <div className="save-review-banner"><span><strong>Share this review with your organization</strong><small>Saves the contract name, exact clause excerpts, and findings. Original stays in this browser unless you select private storage.</small><label className="store-original"><input type="checkbox" checked={storeOriginal} onChange={e => setStoreOriginal(e.target.checked)} disabled={!doc?.originalFile}/><span>Also store the original in the organization’s private contract folder for authorized reviewers.</span></label></span><button className="primary" onClick={saveReview}>Save to organization</button></div>}
+        {supabase && !savedReviewId && can(effectiveRoleCode, 'uploadContract') && <div className="save-review-banner"><span><strong>Share this review with your organization</strong><small>Saves the contract name, exact clause excerpts, and findings. Original stays in this browser unless you select private storage.</small><label className="store-original"><input type="checkbox" checked={storeOriginal} onChange={e => setStoreOriginal(e.target.checked)} disabled={!doc?.originalFile}/><span>Also store the original in the organization’s private contract folder for authorized reviewers.</span></label></span><button className="primary" onClick={saveReview}>Save to organization</button></div>}
+        {can(effectiveRoleCode, 'runCompletenessCheck') && <section className="role-panel" aria-label="Document completeness check">
+          <h3>Required-document &amp; completeness check</h3>
+          <div className="role-grid">
+            <label>Completeness status
+              <select value={matterState.completenessStatus} onChange={e => setMatterState(prev => ({ ...prev, completenessStatus: e.target.value }))}>
+                <option value="incomplete">Incomplete</option>
+                <option value="missing_docs">Missing supporting docs</option>
+                <option value="complete">Complete</option>
+              </select>
+            </label>
+            <label>Supporting documents (comma-separated)
+              <input type="text" placeholder="e.g. Order Form, DPA, Security Exhibit" value={matterState.supportingDocsInput} onChange={e => setMatterState(prev => ({ ...prev, supportingDocsInput: e.target.value }))}/>
+            </label>
+          </div>
+          <textarea rows={2} placeholder="Note missing schedules, unreadable pages, or intake questions…" value={matterState.completenessNotes} onChange={e => setMatterState(prev => ({ ...prev, completenessNotes: e.target.value }))}/>
+          <div className="action-buttons" style={{ marginTop: 10 }}><button onClick={saveCompletenessCheck}>Save completeness check</button></div>
+        </section>}
+        {can(effectiveRoleCode, 'assignMatter') && <section className="role-panel" aria-label="Matter routing and deadlines">
+          <h3>Matter routing, owner &amp; deadlines</h3>
+          <div className="role-grid">
+            <label>Assigned role
+              <select value={matterState.assignedRole} onChange={e => setMatterState(prev => ({ ...prev, assignedRole: e.target.value }))}>
+                {Object.entries(roleCodes).map(([label, code]) => <option key={code} value={code}>{label}</option>)}
+              </select>
+            </label>
+            <label>Target deadline
+              <input type="date" value={matterState.dueDate} onChange={e => setMatterState(prev => ({ ...prev, dueDate: e.target.value }))}/>
+            </label>
+            <label>Workflow status
+              <select value={matterState.workflowStatus} onChange={e => setMatterState(prev => ({ ...prev, workflowStatus: e.target.value }))}>
+                <option value="intake">Intake</option>
+                <option value="paralegal_review">Paralegal review</option>
+                <option value="business_review">Business review</option>
+                <option value="legal_review">Legal review</option>
+              </select>
+            </label>
+            <label>Request missing documents
+              <input type="text" placeholder="e.g. Signed SOW or Insurance Certificate" value={matterState.missingDocsRequested} onChange={e => setMatterState(prev => ({ ...prev, missingDocsRequested: e.target.value }))}/>
+            </label>
+          </div>
+          <div className="action-buttons" style={{ marginTop: 10 }}><button onClick={saveMatterWorkflow}>Save matter routing</button></div>
+        </section>}
         <section className="split-view">
           <div className="findings card"><div className="findings-top"><div><h3>Clause findings</h3><span>{results.length} items from your playbook</span></div><button className="icon-button" aria-label="Refresh analysis" title="Check again" onClick={() => analyze()}>↻</button></div>
             <div className="summary-pills"><span className="pill good">{counts.Found || 0} matches</span><span className="pill caution">{counts.Deviation || 0} differ</span><span className="pill missing">{counts.Missing || 0} not located</span><span className="pill review">{counts['Needs review'] || 0} review</span></div>
@@ -413,14 +571,18 @@ function App() {
             <div className="evidence-block"><div className="block-label">SOURCE EVIDENCE <span>{active.evidence.length ? 'Exact text from the document' : 'No quote found'}</span></div>{active.evidence.length ? active.evidence.map((evidence, index) => <blockquote key={index}><span className="page-label">{evidence.estimatedPage ? `Approx. page ${evidence.page}` : `Page ${evidence.page}`}</span><p>{evidence.quote}</p></blockquote>) : <div className="empty-evidence">There is no excerpt to verify for this item. Please inspect the contract directly.</div>}</div>
             {savedSourcePath && (sourceLink ? <a className="source-link-button" href={sourceLink} target="_blank" rel="noreferrer">Open private source file ↗</a> : <button className="source-link-button" onClick={async () => { const { data } = await supabase.storage.from('contract-originals').createSignedUrl(savedSourcePath, 60); setSourceLink(data?.signedUrl || ''); }}>Create secure source link</button>)}
             <div className="comparison"><div className="block-label">PLAYBOOK EXPECTATION</div><p>{active.expectedSummary}</p><div className="block-label why-label">WHY IT WAS FLAGGED</div><p>{active.factualNote}</p></div>
-            <div className="review-actions"><div className="review-role"><span className="avatar small">{effectiveRole[0]}</span><span><strong>{effectiveRole}</strong><small>{roleInfo[effectiveRole]}</small></span></div><label className="field-label" htmlFor="review-note">Reviewer note</label><textarea id="review-note" placeholder="Add a note or question for the next reviewer…" value={queue[active.clauseId]?.note || ''} onChange={e => setQueue(prev => ({ ...prev, [active.clauseId]: { ...(prev[active.clauseId] || {}), note: e.target.value } }))}/><div className="action-buttons">{effectiveRole === 'Paralegal' ? <button onClick={() => queueAction('Flagged for lawyer review')}>Flag for lawyer</button> : effectiveRole === 'Contract manager' ? <button onClick={() => queueAction('Assigned to contracts counsel')}>Send to contracts counsel</button> : effectiveRole === 'Contracts counsel' ? <><button onClick={() => queueAction('Escalated to in-house counsel')}>Escalate to in-house counsel</button><button className="subtle-button" onClick={() => queueAction('Wording reviewed')}>Mark wording reviewed</button></> : <><button className="primary" onClick={() => queueAction('Decision recorded by in-house counsel')}>Record legal decision</button><button className="subtle-button" onClick={() => queueAction('Returned for changes')}>Return for changes</button></>}</div>{queue[active.clauseId]?.action && <div className="alert success">{queue[active.clauseId].action} · {supabase ? 'saved to your organization' : 'saved in this browser session'}.</div>}{persistenceMessage && <div className="alert success">{persistenceMessage}</div>}<p className="human-review">This prototype does not make a legal decision. Only authorized counsel should record final legal approval.</p></div>
+            <div className="review-actions"><div className="review-role"><span className="avatar small">{effectiveRole[0]}</span><span><strong>{effectiveRole}</strong><small>{roleInfo[effectiveRole]}</small></span></div><label className="field-label" htmlFor="review-note">Reviewer note</label><textarea id="review-note" placeholder="Add a note or question for the next reviewer…" value={queue[active.clauseId]?.note || ''} onChange={e => setQueue(prev => ({ ...prev, [active.clauseId]: { ...(prev[active.clauseId] || {}), note: e.target.value } }))}/>{can(effectiveRoleCode, 'editCounselFields') && <><label className="field-label" htmlFor="risk-level">Counsel risk assessment</label><select id="risk-level" value={queue[active.clauseId]?.riskLevel || ''} onChange={e => setQueue(prev => ({ ...prev, [active.clauseId]: { ...(prev[active.clauseId] || {}), riskLevel: e.target.value } }))}><option value="">Not assessed</option><option value="low">Low risk</option><option value="medium">Medium risk</option><option value="high">High risk</option></select><label className="field-label" htmlFor="proposed-lang">Proposed wording (for human review only — never auto-applied)</label><textarea id="proposed-lang" placeholder="Draft alternative wording for legal review…" value={queue[active.clauseId]?.proposedLanguage || ''} onChange={e => setQueue(prev => ({ ...prev, [active.clauseId]: { ...(prev[active.clauseId] || {}), proposedLanguage: e.target.value } }))}/></>}{!can(effectiveRoleCode, 'editCounselFields') && (queue[active.clauseId]?.riskLevel || queue[active.clauseId]?.proposedLanguage) && <div className="comparison"><div className="block-label">COUNSEL ASSESSMENT</div><p>{queue[active.clauseId]?.riskLevel ? `Risk: ${queue[active.clauseId].riskLevel}` : ''}{queue[active.clauseId]?.proposedLanguage ? ` — Proposed: ${queue[active.clauseId].proposedLanguage}` : ''}</p></div>}{can(effectiveRoleCode, 'recordFinalLegalDecision') && <><label className="field-label" htmlFor="decision-note">In-house counsel final decision rationale</label><textarea id="decision-note" placeholder="Record the rationale for final legal approval or required changes…" value={queue[active.clauseId]?.finalDecisionNote || ''} onChange={e => setQueue(prev => ({ ...prev, [active.clauseId]: { ...(prev[active.clauseId] || {}), finalDecisionNote: e.target.value } }))}/></>}<div className="action-buttons">{effectiveRoleCode === 'paralegal' ? <button onClick={() => queueAction('Flagged for lawyer review')}>Flag for lawyer</button> : effectiveRoleCode === 'contract_manager' ? <button onClick={() => queueAction('Assigned to contracts counsel')}>Send to contracts counsel</button> : effectiveRoleCode === 'contracts_counsel' ? <><button onClick={() => queueAction('Escalated to in-house counsel')}>Escalate to in-house counsel</button><button className="subtle-button" onClick={() => queueAction('Wording reviewed')}>Mark wording reviewed</button></> : <><button className="primary" onClick={() => queueAction('Decision recorded by in-house counsel')}>Record legal decision</button><button className="subtle-button" onClick={() => queueAction('Returned for changes')}>Return for changes</button></>}</div>{queue[active.clauseId]?.action && <div className="alert success">{queue[active.clauseId].action} · {supabase ? 'saved to your organization' : 'saved in this browser session'}.</div>}{persistenceMessage && <div className="alert success">{persistenceMessage}</div>}<div className="evidence-block"><div className="block-label">AUDIT TRAIL</div>{auditLogs.length ? <div className="audit-list">{auditLogs.slice(0, 8).map(log => <div className="audit-item" key={log.id}><strong>{log.action_type.replace(/_/g, ' ')} · {roleNames[log.actor_role] || log.actor_role}</strong><span>{log.from_status ? `${log.from_status} → ` : ''}{log.to_status || ''} · {new Date(log.created_at).toLocaleString()}</span></div>)}</div> : <p className="muted">No audit events recorded yet.</p>}</div><p className="human-review">This prototype does not make a legal decision. Only in-house counsel may record final legal approval.</p></div>
           </> : <div className="empty-detail"><span>✦</span><h3>Select a finding</h3><p>Source quotes, page references, and reviewer actions will appear here.</p></div>}</aside>
         </section>
         <div className="footer-disclaimer">Review assistance only · Text can be missed or misclassified · Original contracts remain untouched · Human review required {supabase ? '· Organization login active' : '· Role preview is not secure sign-in'}</div>
       </>}
     </main>}
 
-    {view === 'queue' && <main className="page simple-page"><div className="eyebrow">REVIEW WORKFLOW</div><h1>Review queue</h1><p className="intro">Items needing confirmation or a handoff, organized for your selected role.</p><section className="card queue-view">{supabase ? teamReviews.flatMap(review => (review.clause_findings || []).filter(item => item.assigned_role === membership.role && !['approved','closed'].includes(item.workflow_status)).map(item => <button className="queue-item" key={item.id} onClick={() => openTeamReview(review,item)}><span className={`badge ${badge[item.finding_status]}`}>{labels[item.finding_status]}</span><strong>{item.clause_name}</strong><span>{review.source_name}</span><span>Page {(item.evidence || []).map(e => e.page).join(', ') || '—'} →</span></button>)) : results.filter(item => item.routedToQueue).map(item => <button className="queue-item" key={item.clauseId} onClick={() => { setSelected(item.clauseId); setView('review'); }}><span className={`badge ${badge[item.status]}`}>{labels[item.status]}</span><strong>{item.clauseName}</strong><span>{queue[item.clauseId]?.action || 'Awaiting reviewer'}</span><span>Page {item.evidence.map(e => e.page).join(', ') || '—'} →</span></button>)}{(supabase ? teamReviews.every(review => !(review.clause_findings || []).some(item => item.assigned_role === membership.role && !['approved','closed'].includes(item.workflow_status))) : !results.some(item => item.routedToQueue)) && <div className="empty-detail"><h3>Nothing assigned to {effectiveRole}</h3><p>New items routed to your role will appear here.</p><button className="primary" onClick={() => setView('review')}>Go to contract review</button></div>}</section></main>}
+    {view === 'queue' && <main className="page simple-page"><div className="eyebrow">ROLE WORKSPACE · {effectiveRole.toUpperCase()}</div><h1>Review queue &amp; matters</h1><p className="intro">{roleInfo[effectiveRole]}</p>
+      {supabase && <section className="card" style={{ marginBottom: 18 }}><h3>{effectiveRole === 'In-house counsel' ? 'Escalated matters & organization risks' : effectiveRole === 'Contract manager' ? 'All organization matters' : 'Assigned organization matters'}</h3>{getRoleDashboardItems(effectiveRoleCode, teamReviews).length ? getRoleDashboardItems(effectiveRoleCode, teamReviews).map(review => <button className="matter-card" key={review.id} onClick={() => openTeamReview(review, review.clause_findings?.[0])}><span><strong>{review.source_name}</strong><small>Status: {review.workflow_status}{review.due_date ? ` · Due ${review.due_date}` : ''}{review.missing_docs_requested ? ` · Missing: ${review.missing_docs_requested}` : ''}</small></span><span className="risk-pill">{roleNames[review.assigned_role] || review.completeness_status || 'Active'}</span></button>) : <p className="muted">No organization matters match this role view yet.</p>}</section>}
+      <section className="card queue-view"><h3>Assigned findings</h3>{supabase ? teamReviews.flatMap(review => (review.clause_findings || []).filter(item => item.assigned_role === membership.role && !['approved','closed'].includes(item.workflow_status)).map(item => <button className="queue-item" key={item.id} onClick={() => openTeamReview(review,item)}><span className={`badge ${badge[item.finding_status]}`}>{labels[item.finding_status]}</span><strong>{item.clause_name}</strong><span>{review.source_name}</span>{item.risk_level && <span className={`risk-pill ${item.risk_level}`}>{item.risk_level} risk</span>}<span>Page {(item.evidence || []).map(e => e.page).join(', ') || '—'} →</span></button>)) : results.filter(item => item.routedToQueue).map(item => <button className="queue-item" key={item.clauseId} onClick={() => { setSelected(item.clauseId); setView('review'); }}><span className={`badge ${badge[item.status]}`}>{labels[item.status]}</span><strong>{item.clauseName}</strong><span>{queue[item.clauseId]?.action || 'Awaiting reviewer'}</span><span>Page {item.evidence.map(e => e.page).join(', ') || '—'} →</span></button>)}{(supabase ? teamReviews.every(review => !(review.clause_findings || []).some(item => item.assigned_role === membership.role && !['approved','closed'].includes(item.workflow_status))) : !results.some(item => item.routedToQueue)) && <div className="empty-detail"><h3>Nothing assigned to {effectiveRole}</h3><p>New items routed to your role will appear here.</p>{can(effectiveRoleCode, 'uploadContract') && <button className="primary" onClick={() => setView('review')}>Go to contract review</button>}</div>}</section>
+      <section className="card" style={{ marginTop: 18 }}><h3>Recent audit trail</h3>{auditLogs.length ? <div className="audit-list">{auditLogs.map(log => <div className="audit-item" key={log.id}><strong>{log.action_type.replace(/_/g, ' ')} · {roleNames[log.actor_role] || log.actor_role}</strong><span>{log.from_status ? `${log.from_status} → ` : ''}{log.to_status || ''} · {new Date(log.created_at).toLocaleString()}</span></div>)}</div> : <p className="muted">No audit events recorded yet.</p>}</section>
+    </main>}
 
     {view === 'playbook' && <main className="page simple-page"><div className="eyebrow">ORGANIZATION STANDARD</div><h1>Playbook</h1><p className="intro">Choose clause types and describe the wording your organization expects. These are review prompts, not legal rules.</p><div className="playbook-list">{playbook.map(item => <section className="card playbook-card" key={item.id}><label className="playbook-title"><input type="checkbox" checked={item.enabled} onChange={e => onPlaybookField(item.id, 'enabled', e.target.checked)}/><strong>{item.name}</strong></label><label className="field-label">What should the reviewer look for?</label><textarea value={item.expectedSummary} onChange={e => onPlaybookField(item.id, 'expectedSummary', e.target.value)}/><label className="field-label">Search phrases (separated by commas)</label><textarea value={item.keywords.join(', ')} onChange={e => onPlaybookField(item.id, 'keywords', e.target.value)}/></section>)}</div><div className="playbook-bottom"><span>Keep the playbook aligned with your organization’s approved review standards.</span><button className="primary" disabled={!doc?.pages?.length} onClick={() => { setView('review'); if (doc?.pages?.length) analyze(); }}>Save and check contract</button></div></main>}
   </div>;

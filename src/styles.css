@@ -34,3 +34,17 @@ body{font-size:16px;line-height:1.6}
   .dropzone strong,.sample-button strong{font-size:13px}.dropzone small,.sample-button small{font-size:11px}
   .intake-footer{font-size:11px}.footer-disclaimer{font-size:11px}
 }
+.role-panel{margin:16px 0;padding:18px 20px;border:1px solid var(--border,#e5dfd3);border-radius:14px;background:#fffdf9}
+.role-panel h3{margin:0 0 6px;font-size:15px}
+.role-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin:10px 0}
+.role-grid label{display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:600}
+.role-grid input,.role-grid select,.role-panel textarea,.detail select{padding:8px 10px;border:1px solid #d8d0c3;border-radius:8px;background:#fff;font:inherit;font-size:13px}
+.audit-list{margin-top:10px;display:flex;flex-direction:column;gap:8px;max-height:220px;overflow-y:auto}
+.audit-item{padding:8px 10px;border-left:3px solid #8a7f6f;background:#f8f5ee;border-radius:0 8px 8px 0;font-size:12px}
+.audit-item strong{display:block;color:#2f2820}
+.matter-card{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 14px;border:1px solid #e5dfd3;border-radius:10px;background:#fff;margin-bottom:8px;text-align:left;width:100%;cursor:pointer}
+.matter-card:hover{background:#faf7f0}
+.risk-pill{display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600;background:#f1ece2;color:#3d352c}
+.risk-pill.high{background:#fbeceb;color:#8f2622}
+.risk-pill.medium{background:#fdf4e3;color:#8a5314}
+.risk-pill.low{background:#eaf5ee;color:#1d5e3a}
