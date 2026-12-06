@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createClient } from '@supabase/supabase-js';
 import './styles.css';
+import LandingPage from './LandingPage.jsx';
 import { DEFAULT_PLAYBOOK, SAMPLE_CONTRACT_NAME, SAMPLE_CONTRACT_PAGES } from './sampleData.js';
 import { parseContractFile } from './parser.js';
 import { analyzeContractLocally, mergeVerifiedCloudEvidence, validateCloudEvidence } from './analyzer.js';
@@ -66,6 +67,14 @@ function App() {
   const [authNotice, setAuthNotice] = useState('');
   const [authError, setAuthError] = useState(() => parseAuthCallback(window.location.search, window.location.hash).initialAuthError);
   const [authMode, setAuthMode] = useState(() => parseAuthCallback(window.location.search, window.location.hash).initialMode);
+  const [showAuthGate, setShowAuthGate] = useState(() => {
+    const cb = parseAuthCallback(window.location.search, window.location.hash);
+    return Boolean(cb.hasCallbackToken || cb.initialAuthError || cb.isPasswordFlow);
+  });
+  const [showLanding, setShowLanding] = useState(() => {
+    const cb = parseAuthCallback(window.location.search, window.location.hash);
+    return !(cb.hasCallbackToken || cb.initialAuthError || cb.isPasswordFlow);
+  });
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [savedReviewId, setSavedReviewId] = useState('');
@@ -208,6 +217,7 @@ function App() {
       setUser(nextUser);
       if (event === 'PASSWORD_RECOVERY') {
         setAuthMode('set-password');
+        setShowAuthGate(true);
         setAuthError('');
         setAuthNotice('');
       } else if (event === 'SIGNED_OUT') {
@@ -222,6 +232,8 @@ function App() {
         setSavedSourcePath('');
         setSourceLink('');
         setAuthMode('sign-in');
+        setShowAuthGate(false);
+        setShowLanding(true);
       } else if (nextUser && nextUser.id !== checkedUserIdRef.current) {
         setMembershipLoading(true);
       }
@@ -585,9 +597,15 @@ function App() {
   if (supabase && authMode === 'reset-sent') return <AccessGate title="Check your email" message={`If ${email.trim()} has an account, Supabase will send a password reset link. Open the latest email on this device to continue.`}><button className="text-button" onClick={() => { setAuthMode('sign-in'); setAuthError(''); }}>Back to sign in</button></AccessGate>;
   if (supabase && authMode === 'set-password') return <AccessGate title="Set your password" message="Choose a password for your organization account. The link must be recent and opened on this device."><form className="auth-form" onSubmit={saveNewPassword}><label>New password<input type="password" required minLength={8} autoComplete="new-password" value={password} onChange={e => setPassword(e.target.value)}/></label>{authError && <div className="alert error">{authError}</div>}<button className="primary" disabled={authBusy}>{authBusy ? 'Saving…' : 'Save password'}</button></form></AccessGate>;
   if (supabase && authMode === 'sign-up' && !user) return <AccessGate title="Create your account" message="Use your organization email. Creating an account does not grant contract access; an administrator assigns your role."><form className="auth-form" onSubmit={signUp}><label>Email<input type="email" required autoComplete="email" value={email} onChange={e => setEmail(e.target.value)}/></label><label>Password<input type="password" required minLength={8} autoComplete="new-password" value={password} onChange={e => setPassword(e.target.value)}/></label>{authError && <div className="alert error">{authError}</div>}<button className="primary" disabled={authBusy}>{authBusy ? 'Creating account…' : 'Create account'}</button><button type="button" className="text-button" onClick={() => { setAuthMode('sign-in'); setAuthError(''); setAuthNotice(''); }}>Back to sign in</button></form></AccessGate>;
-  if (supabase && !user) return <AccessGate title="Sign in to your workspace" message="Sign in with your organization email. Your role and contract access are assigned by an administrator."><form className="auth-form" onSubmit={signIn}><label>Email<input type="email" required autoComplete="username" value={email} onChange={e => setEmail(e.target.value)}/></label><label>Password<input type="password" required autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)}/></label>{authNotice && <div className="alert success">{authNotice}</div>}{authError && <div className="alert error">{authError}</div>}{needsEmailVerification && <button type="button" className="text-button" disabled={authBusy} onClick={resendVerification}>Resend verification email</button>}<button className="primary" disabled={authBusy}>{authBusy ? 'Signing in…' : 'Sign in'}</button><button type="button" className="text-button" disabled={authBusy} onClick={sendPasswordReset}>Forgot password?</button><button type="button" className="text-button" disabled={authBusy} onClick={() => { setAuthMode('sign-up'); setAuthError(''); setAuthNotice(''); setNeedsEmailVerification(false); }}>Create an account</button></form></AccessGate>;
+  if (supabase && !user && !showAuthGate && showLanding) {
+    return <LandingPage onReviewContract={() => setShowAuthGate(true)} onSignIn={() => setShowAuthGate(true)} isSignedIn={false} />;
+  }
+  if (supabase && !user) return <AccessGate title="Sign in to your workspace" message="Sign in with your organization email. Your role and contract access are assigned by an administrator."><form className="auth-form" onSubmit={signIn}><label>Email<input type="email" required autoComplete="username" value={email} onChange={e => setEmail(e.target.value)}/></label><label>Password<input type="password" required autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)}/></label>{authNotice && <div className="alert success">{authNotice}</div>}{authError && <div className="alert error">{authError}</div>}{needsEmailVerification && <button type="button" className="text-button" disabled={authBusy} onClick={resendVerification}>Resend verification email</button>}<button className="primary" disabled={authBusy}>{authBusy ? 'Signing in…' : 'Sign in'}</button><button type="button" className="text-button" disabled={authBusy} onClick={sendPasswordReset}>Forgot password?</button><button type="button" className="text-button" disabled={authBusy} onClick={() => { setAuthMode('sign-up'); setAuthError(''); setAuthNotice(''); setNeedsEmailVerification(false); }}>Create an account</button><button type="button" className="text-button" onClick={() => { setShowAuthGate(false); setShowLanding(true); }}>← Back to overview</button></form></AccessGate>;
   if (supabase && user && (membershipLoading || membershipCheckedUserId !== user.id)) return <AccessGate title="Checking organization access" message="Looking up your assigned role…"/>;
   if (supabase && user && !membership) return <AccessGate title={membershipError ? 'Could not verify organization access' : 'No organization access yet'} message={membershipError ? 'Your sign-in worked, but the app could not complete the organization membership lookup due to a database, permission, or connection error. Try again or contact your workspace administrator.' : 'Your sign-in worked, but an organization role has not been assigned to this account yet. Contract access is blocked until an organization administrator assigns your role.'}><p className="auth-email">{user.email}</p>{membershipError && <div className="alert error">{membershipError}</div>}<button className="primary" disabled={membershipLoading || authBusy} onClick={() => loadMemberships(user)}>{membershipLoading ? 'Checking access…' : 'Check access again'}</button><button className="text-button" disabled={authBusy} onClick={() => supabase.auth.signOut()}>Sign out</button></AccessGate>;
+  if (!supabase && showLanding) {
+    return <LandingPage onReviewContract={() => setShowLanding(false)} onSignIn={() => setShowLanding(false)} isSignedIn={false} />;
+  }
 
   return <div className="shell">
     <header className="appbar">

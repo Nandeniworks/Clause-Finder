@@ -55,3 +55,60 @@ body{font-size:16px;line-height:1.6}
 .stage-chip{font-size:11px;padding:3px 9px;border-radius:999px;background:#efeae0;color:#5a5044;font-weight:600}
 .stage-chip.active{background:#3b3127;color:#fff}
 .queue-filters{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+
+/* Concept B: The Review Room Landing Page */
+.review-room{min-height:100vh;background-color:#faf7f1;background-image:radial-gradient(rgba(154,123,71,0.06) 1px,transparent 1px);background-size:24px 24px;color:#2b1e16}
+.review-room a:focus-visible,.review-room button:focus-visible{outline:2px solid #9a7b47;outline-offset:2px}
+.rr-header{max-width:1200px;margin:0 auto;padding:20px clamp(20px,5vw,48px);display:flex;align-items:center;justify-content:space-between;gap:16px;border-bottom:1px solid #e4ddd0}
+.rr-nav{display:flex;align-items:center;gap:24px}
+.rr-nav a{text-decoration:none;color:#5c4e43;font-size:14px;font-weight:500;transition:color .18s ease}
+.rr-nav a:hover{color:#2b1e16}
+.rr-signin-btn{border:1px solid #d4c8b6;background:#fffdfa;color:#2b1e16;padding:8px 16px;border-radius:8px;font-size:14px;font-weight:600;transition:background .18s ease,border-color .18s ease}
+.rr-signin-btn:hover{background:#f3ede2;border-color:#9a7b47}
+.rr-hero{max-width:1200px;margin:0 auto;padding:56px clamp(20px,5vw,48px) 64px;display:grid;grid-template-columns:minmax(0,.95fr) minmax(0,1.05fr);gap:44px;align-items:center}
+.rr-eyebrow{margin:0 0 12px;font-size:11.5px;letter-spacing:.14em;font-weight:700;color:#8c6d3b}
+.rr-hero-copy h1,.rr-section-head h2{font-family:Georgia,"Iowan Old Style","Times New Roman",serif;font-weight:500;color:#2b1e16;letter-spacing:-.015em;margin:0}
+.rr-hero-copy h1{font-size:clamp(34px,4.4vw,52px);line-height:1.12}
+.rr-lead{margin:18px 0 28px;font-size:17px;line-height:1.6;color:#5c4e43;max-width:480px}
+.rr-cta-row{display:flex;flex-wrap:wrap;align-items:center;gap:20px}
+.rr-primary-btn{background:#2b1e16;color:#faf7f1;border:1px solid #2b1e16;padding:12px 22px;border-radius:8px;font-size:15px;font-weight:600;transition:background .18s ease}
+.rr-primary-btn:hover{background:#433024}
+.rr-secondary-link{color:#695b4f;font-size:15px;font-weight:600;text-decoration:none;border-bottom:1px solid #c9bba6;padding-bottom:2px;transition:color .18s ease,border-color .18s ease}
+.rr-secondary-link:hover{color:#2b1e16;border-color:#9a7b47}
+.rr-assist-note{margin:20px 0 0;font-size:13px;color:#695b4f}
+.rr-preview{background:#fffdfa;border:1px solid #e4ddd0;border-radius:14px;box-shadow:0 14px 36px rgba(43,30,22,0.06);overflow:hidden}
+.rr-preview-bar{padding:11px 16px;background:#f4efe6;border-bottom:1px solid #e4ddd0;display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:12.5px;font-weight:600;color:#2b1e16}
+.rr-preview-tag{font-weight:500;color:#695b4f;font-size:12px}
+.rr-preview-grid{display:grid;grid-template-columns:1fr 1.05fr}
+.rr-preview-doc{padding:18px;border-right:1px solid #e4ddd0;background:#fffdfa}
+.rr-preview-label{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:#8c6d3b;font-weight:700;margin-bottom:10px}
+.rr-doc-heading{margin:0 0 8px;font-size:14px;font-weight:700;color:#2b1e16}
+.rr-doc-text{margin:0;font-size:13px;line-height:1.65;color:#4a3d33}
+.rr-doc-text mark{background:#fbf0df;color:#2b1e16;padding:1px 3px;border-radius:3px}
+.rr-preview-findings{padding:18px;background:#faf7f2}
+.rr-preview-findings ul{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.rr-preview-findings li{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 10px;background:#fffdfa;border:1px solid #e8e1d5;border-radius:8px}
+.rr-preview-findings strong{display:block;font-size:12.5px;color:#2b1e16}
+.rr-preview-findings small{display:block;font-size:11.5px;color:#695b4f}
+.rr-preview-decision{margin-top:12px;padding:9px 11px;border-left:3px solid #9a7b47;background:#fffdfa;font-size:12px;color:#4a3d33;display:grid;gap:2px}
+.rr-decision-label{font-size:10.5px;text-transform:uppercase;letter-spacing:.07em;font-weight:700;color:#8c6d3b}
+.rr-section{max-width:1200px;margin:0 auto;padding:48px clamp(20px,5vw,48px);border-top:1px solid #e4ddd0}
+.rr-section-head h2{font-size:clamp(24px,3vw,32px);margin-bottom:24px}
+.rr-steps{display:grid;grid-template-columns:repeat(3,1fr);gap:20px}
+.rr-step-card,.rr-role-card{background:#fffdfa;border:1px solid #e4ddd0;border-radius:12px;padding:22px}
+.rr-step-num{display:inline-block;font-family:Georgia,serif;font-size:15px;font-weight:600;color:#9a7b47;margin-bottom:8px}
+.rr-step-card h3,.rr-role-card h3{margin:0 0 8px;font-size:16px;font-weight:700;color:#2b1e16}
+.rr-step-card p,.rr-role-card p{margin:0;font-size:14px;line-height:1.6;color:#5c4e43}
+.rr-roles-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:16px}
+.rr-footer{max-width:1200px;margin:0 auto;padding:36px clamp(20px,5vw,48px) 56px;border-top:1px solid #e4ddd0;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:20px}
+.rr-footer p{margin:0;max-width:680px;font-size:13.5px;color:#5c4e43;line-height:1.6}
+@media(max-width:920px){
+  .rr-hero,.rr-preview-grid,.rr-steps{grid-template-columns:1fr}
+  .rr-preview-doc{border-right:0;border-bottom:1px solid #e4ddd0}
+  .rr-roles-grid{grid-template-columns:1fr 1fr}
+}
+@media(max-width:620px){
+  .rr-nav a{display:none}
+  .rr-roles-grid{grid-template-columns:1fr}
+  .rr-hero{padding:36px 20px 44px}
+}
