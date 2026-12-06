@@ -13,9 +13,9 @@ export const ROLE_NAMES = Object.fromEntries(
 
 export const ROLE_ALLOWED_ACTIONS = {
   paralegal: ['create_review', 'upload_original', 'Flagged for lawyer review'],
-  contract_manager: ['create_review', 'upload_original', 'Assigned to contracts counsel'],
+  contract_manager: ['create_review', 'upload_original', 'Assigned to reviewer', 'Assigned to contracts counsel'],
   contracts_counsel: ['Escalated to in-house counsel', 'Wording reviewed'],
-  in_house_counsel: ['Decision recorded by in-house counsel', 'Returned for changes']
+  in_house_counsel: ['Decision recorded by in-house counsel', 'Returned for changes', 'Needs more review']
 };
 
 export function canRolePerformAction(roleCode, action) {

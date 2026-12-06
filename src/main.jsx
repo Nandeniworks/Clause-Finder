@@ -15,7 +15,11 @@ import {
   parseAuthCallback
 } from './authHelpers.js';
 import {
+  COUNSEL_RECOMMENDATIONS,
+  FINAL_DECISIONS,
+  applyDecisionWithHistory,
   can,
+  getFindingStage,
   getRoleDashboardItems,
   isValidMatterTransition
 } from './permissions.js';
@@ -70,7 +74,11 @@ function App() {
   const [sourceLink, setSourceLink] = useState('');
   const [persistenceMessage, setPersistenceMessage] = useState('');
   const [queue, setQueue] = useState({});
+  const [decisionHistory, setDecisionHistory] = useState([]);
   const [auditLogs, setAuditLogs] = useState([]);
+  const [queueFilter, setQueueFilter] = useState('all');
+  const [lastSyncedAt, setLastSyncedAt] = useState('');
+  const [syncing, setSyncing] = useState(false);
   const [matterState, setMatterState] = useState({
     assignedRole: 'paralegal',
     dueDate: '',
@@ -110,26 +118,68 @@ function App() {
     ]);
   }
 
+  function hydrateQueueFromFindings(findings = []) {
+    const actionLabels = { flagged: 'Flagged for lawyer review', business_review: 'Sent for business review', legal_review: 'Escalated to in-house counsel', wording_reviewed: 'Wording reviewed', approved: 'Final legal decision recorded', returned_for_changes: 'Returned for changes' };
+    setQueue(prev => ({
+      ...prev,
+      ...Object.fromEntries(findings.map(f => [f.clause_id, {
+        ...(prev[f.clause_id] || {}),
+        findingId: f.id,
+        note: f.reviewer_note || '',
+        assignedRole: f.assigned_role || '',
+        dueDate: f.finding_due_date || '',
+        workflowStatus: f.workflow_status || 'pending',
+        riskLevel: f.risk_level || '',
+        recommendation: f.counsel_recommendation || '',
+        counselExplanation: f.counsel_explanation || '',
+        counselReviewedAt: f.counsel_reviewed_at || '',
+        proposedLanguage: f.proposed_language || '',
+        decision: f.final_legal_decision || '',
+        finalDecisionNote: f.final_decision_note || '',
+        approvedWording: f.approved_wording || '',
+        finalDecidedAt: f.final_decided_at || '',
+        followupRequest: f.followup_request || '',
+        returnToRole: f.assigned_role === 'contract_manager' ? 'contract_manager' : 'contracts_counsel',
+        action: actionLabels[f.workflow_status] || ''
+      }]))
+    }));
+  }
+
   async function refreshTeamReviews() {
     if (!supabase || !organizationId) return;
+    setSyncing(true);
     let { data, error: err } = await supabase.from('contract_reviews')
-      .select('id,source_name,source_path,workflow_status,assigned_role,due_date,completeness_status,completeness_notes,missing_docs_requested,supporting_docs,created_at,clause_findings(id,clause_id,clause_name,finding_status,evidence,factual_note,playbook_expectation,reviewer_note,assigned_role,workflow_status,risk_level,proposed_language,final_legal_decision,final_decision_note)')
+      .select('id,source_name,source_path,workflow_status,assigned_role,due_date,completeness_status,completeness_notes,missing_docs_requested,supporting_docs,created_at,clause_findings(id,clause_id,clause_name,finding_status,evidence,factual_note,playbook_expectation,reviewer_note,assigned_role,finding_due_date,workflow_status,risk_level,counsel_recommendation,counsel_explanation,counsel_reviewed_at,proposed_language,final_legal_decision,final_decision_note,approved_wording,final_decided_at,followup_request)')
       .eq('organization_id', organizationId).order('created_at', { ascending: false });
     if (err) {
-      // Fallback to 001 schema columns if migration 002 has not been applied yet
       const fallback = await supabase.from('contract_reviews')
         .select('id,source_name,source_path,workflow_status,created_at,clause_findings(id,clause_id,clause_name,finding_status,evidence,factual_note,playbook_expectation,reviewer_note,assigned_role,workflow_status,final_legal_decision)')
         .eq('organization_id', organizationId).order('created_at', { ascending: false });
       data = fallback.data;
       err = fallback.error;
     }
-    if (err) setPersistenceMessage('Could not load organization reviews. Check the Supabase tables and access policies.');
-    else setTeamReviews(data || []);
+    if (err) {
+      setPersistenceMessage('Could not load organization reviews. Check the Supabase tables and access policies.');
+    } else {
+      const rows = data || [];
+      setTeamReviews(rows);
+      if (savedReviewId) {
+        const currentReview = rows.find(r => r.id === savedReviewId);
+        if (currentReview?.clause_findings) hydrateQueueFromFindings(currentReview.clause_findings);
+      }
+      setLastSyncedAt(new Date().toLocaleTimeString());
+    }
 
     const { data: logs } = await supabase.from('review_audit_logs')
       .select('id,review_id,finding_id,actor_role,action_type,from_status,to_status,details,created_at')
       .eq('organization_id', organizationId).order('created_at', { ascending: false }).limit(30);
     if (logs) setAuditLogs(logs);
+
+    const { data: hist } = await supabase.from('clause_decision_history')
+      .select('id,review_id,finding_id,actor_role,decision,rationale,approved_wording,returned_to_role,followup_request,created_at')
+      .eq('organization_id', organizationId).order('created_at', { ascending: false }).limit(50);
+    if (hist) setDecisionHistory(hist);
+    setSyncing(false);
   }
 
   React.useEffect(() => {
@@ -215,7 +265,16 @@ function App() {
     loadMemberships(user);
   }, [user?.id]);
 
-  React.useEffect(() => { refreshTeamReviews(); }, [organizationId]);
+  React.useEffect(() => {
+    refreshTeamReviews();
+    if (!supabase || !organizationId) return;
+    const channel = supabase.channel(`org-sync-${organizationId}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'clause_findings', filter: `organization_id=eq.${organizationId}` }, () => { refreshTeamReviews(); })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'contract_reviews', filter: `organization_id=eq.${organizationId}` }, () => { refreshTeamReviews(); })
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'clause_decision_history', filter: `organization_id=eq.${organizationId}` }, () => { refreshTeamReviews(); })
+      .subscribe();
+    return () => { supabase.removeChannel(channel); };
+  }, [organizationId, savedReviewId]);
 
   async function signIn(event) {
     event.preventDefault(); setAuthBusy(true); setAuthError(''); setAuthNotice(''); setNeedsEmailVerification(false);
@@ -373,19 +432,29 @@ function App() {
       setPersistenceMessage('Your organization role does not have permission for this step.');
       return;
     }
+    const itemState = queue[active.clauseId] || {};
+    const selectedDecision = itemState.pendingDecision || 'approved';
+    const isReopenDecision = selectedDecision === 'changes_required' || selectedDecision === 'needs_more_review';
     const map = {
-      'Flagged for lawyer review': ['flagged','Contracts counsel',null],
-      'Assigned to contracts counsel': ['business_review','Contracts counsel',null],
-      'Escalated to in-house counsel': ['legal_review','In-house counsel',null],
-      'Wording reviewed': ['wording_reviewed','In-house counsel',null],
-      'Decision recorded by in-house counsel': ['approved',null,'approved'],
-      'Returned for changes': ['returned_for_changes','Contracts counsel','changes_required']
+      'Flagged for lawyer review': ['flagged', 'contracts_counsel', null],
+      'Assigned to reviewer': [itemState.assignedRole === 'contracts_counsel' ? 'legal_review' : 'business_review', itemState.assignedRole || 'contracts_counsel', null],
+      'Assigned to contracts counsel': ['legal_review', 'contracts_counsel', null],
+      'Escalated to in-house counsel': ['wording_reviewed', 'in_house_counsel', null],
+      'Wording reviewed': ['wording_reviewed', 'in_house_counsel', null],
+      'Decision recorded by in-house counsel': [isReopenDecision ? 'returned_for_changes' : 'approved', isReopenDecision ? (itemState.returnToRole || 'contracts_counsel') : 'in_house_counsel', selectedDecision],
+      'Returned for changes': ['returned_for_changes', itemState.returnToRole || 'contracts_counsel', 'changes_required']
     };
-    const [status, assignedRole, finalDecision] = map[action] || ['pending',null,null];
-    let savedNote = queue[active.clauseId]?.note || '';
-    const riskLevel = queue[active.clauseId]?.riskLevel || null;
-    const proposedLanguage = queue[active.clauseId]?.proposedLanguage || '';
-    const finalDecisionNote = queue[active.clauseId]?.finalDecisionNote || '';
+    const [status, assignedRoleCode, finalDecision] = map[action] || ['pending', null, null];
+    const savedNote = itemState.note || '';
+    const riskLevel = itemState.riskLevel || null;
+    const recommendation = itemState.recommendation || null;
+    const counselExplanation = itemState.counselExplanation || '';
+    const proposedLanguage = itemState.proposedLanguage || '';
+    const finalDecisionNote = itemState.finalDecisionNote || '';
+    const approvedWording = itemState.approvedWording || '';
+    const followupRequest = itemState.followupRequest || '';
+    const findingDueDate = itemState.dueDate || null;
+
     if (supabase) {
       const { data: finding, error: findingError } = await supabase.from('clause_findings').select('id').eq('review_id', savedReviewId).eq('clause_id', active.clauseId).single();
       if (findingError || !finding?.id) {
@@ -393,23 +462,51 @@ function App() {
         return;
       }
       const update = { workflow_status: status, reviewer_note: savedNote, updated_by: user.id, updated_at: new Date().toISOString() };
-      if (assignedRole) update.assigned_role = roleCodes[assignedRole];
+      if (assignedRoleCode) update.assigned_role = assignedRoleCode;
+      if (can(effectiveRoleCode, 'assignFinding')) {
+        update.finding_due_date = findingDueDate;
+      }
       if (can(effectiveRoleCode, 'editCounselFields')) {
         if (riskLevel) update.risk_level = riskLevel;
+        if (recommendation) update.counsel_recommendation = recommendation;
+        update.counsel_explanation = counselExplanation;
         update.proposed_language = proposedLanguage;
       }
       if (finalDecision) {
         update.final_legal_decision = finalDecision;
         update.final_decision_note = finalDecisionNote;
+        update.approved_wording = approvedWording;
+        update.followup_request = followupRequest;
       }
       const { error: saveError } = await supabase.from('clause_findings').update(update).eq('id', finding.id);
-      if (saveError) { setPersistenceMessage('The action was not saved. Your role may not have permission for this step.'); return; }
+      if (saveError) { setPersistenceMessage(`The action was not saved (${saveError.message}).`); return; }
       await refreshTeamReviews();
     } else {
-      addLocalAudit(finalDecision ? 'final_decision' : 'status_changed', null, status, { clause_name: active.clauseName, risk_level: riskLevel, final_legal_decision: finalDecision });
+      if (finalDecision) {
+        const applied = applyDecisionWithHistory(effectiveRoleCode, { id: active.clauseId, workflow_status: status, assigned_role: assignedRoleCode }, decisionHistory, {
+          decision: finalDecision,
+          rationale: finalDecisionNote,
+          approvedWording,
+          returnToRole: itemState.returnToRole || 'contracts_counsel',
+          followupRequest
+        });
+        setDecisionHistory(applied.history);
+      }
+      addLocalAudit(finalDecision ? 'final_decision' : 'status_changed', itemState.workflowStatus || null, status, { clause_name: active.clauseName, assigned_role: assignedRoleCode, risk_level: riskLevel, counsel_recommendation: recommendation, final_legal_decision: finalDecision });
     }
-    setQueue(prev => ({ ...prev, [active.clauseId]: { ...(prev[active.clauseId] || {}), action, role: currentRole } }));
-    setPersistenceMessage(supabase ? 'Handoff saved for your organization.' : 'This role action is a local preview; sign-in is needed to save it for a team.');
+    setQueue(prev => ({
+      ...prev,
+      [active.clauseId]: {
+        ...(prev[active.clauseId] || {}),
+        workflowStatus: status,
+        assignedRole: assignedRoleCode || prev[active.clauseId]?.assignedRole || '',
+        decision: finalDecision || prev[active.clauseId]?.decision || '',
+        finalDecidedAt: finalDecision ? new Date().toISOString() : prev[active.clauseId]?.finalDecidedAt || '',
+        action,
+        role: currentRole
+      }
+    }));
+    setPersistenceMessage(supabase ? 'Saved and shared with your organization.' : 'This role action is a local preview; sign-in is needed to save it for a team.');
   }
 
   async function saveCompletenessCheck() {
@@ -473,8 +570,7 @@ function App() {
       missingDocsRequested: review.missing_docs_requested || '',
       supportingDocsInput: Array.isArray(review.supporting_docs) ? review.supporting_docs.join(', ') : ''
     });
-    const actionLabels = { flagged: 'Flagged for lawyer review', business_review: 'Sent for business review', legal_review: 'Escalated to in-house counsel', wording_reviewed: 'Wording reviewed', approved: 'Final legal decision recorded', returned_for_changes: 'Returned for changes' };
-    setQueue(prev => ({ ...prev, ...Object.fromEntries((review.clause_findings || []).map(f => [f.clause_id, { note: f.reviewer_note || '', riskLevel: f.risk_level || '', proposedLanguage: f.proposed_language || '', finalDecisionNote: f.final_decision_note || '', action: actionLabels[f.workflow_status] || '', decision: f.final_legal_decision }])) }));
+    hydrateQueueFromFindings(review.clause_findings || []);
     setView('review');
   }
 
@@ -576,20 +672,122 @@ function App() {
           </div>
           <aside className="detail card" aria-live="polite">{active ? <>
             <div className="detail-title"><div><div className="eyebrow">SELECTED FINDING</div><h3>{active.clauseName}</h3></div><span className={`badge ${badge[active.status]}`}>{labels[active.status]}</span></div>
-            <p className="plain-status">{active.status === 'Found' ? 'Related wording was located. Please confirm the full clause in context.' : active.status === 'Deviation' ? 'Some wording matches a playbook difference to check. This is not a legal judgment.' : active.status === 'Missing' ? 'No matching text was located. It may use different wording, so have a reviewer verify.' : 'The text or page reference is uncertain. A reviewer should check the original document.'}</p>
-            <div className="evidence-block"><div className="block-label">SOURCE EVIDENCE <span>{active.evidence.length ? 'Exact text from the document' : 'No quote found'}</span></div>{active.evidence.length ? active.evidence.map((evidence, index) => <blockquote key={index}><span className="page-label">{evidence.estimatedPage ? `Approx. page ${evidence.page}` : `Page ${evidence.page}`}</span><p>{evidence.quote}</p></blockquote>) : <div className="empty-evidence">There is no excerpt to verify for this item. Please inspect the contract directly.</div>}</div>
+            {(() => {
+              const q = queue[active.clauseId] || {};
+              const stage = getFindingStage(q.workflowStatus, q.decision);
+              const itemHistory = decisionHistory.filter(h => (q.findingId && h.finding_id === q.findingId) || h.finding_id === active.clauseId);
+              return <>
+                <div className="stage-bar" aria-label="Workflow status">
+                  {['Flagged', 'Counsel Review', 'In-house Decision', stage.step === 4 ? stage.label : 'Final Outcome'].map((label, idx) => (
+                    <span key={label} className={`stage-chip ${stage.step >= idx + 1 ? 'active' : ''}`}>{label}</span>
+                  ))}
+                  {q.assignedRole && <span className="stage-chip">Owner: {roleNames[q.assignedRole] || q.assignedRole}</span>}
+                  {q.dueDate && <span className="stage-chip">Due: {q.dueDate}</span>}
+                </div>
+                {q.decision && <div className={`decision-callout ${q.decision === 'approved' ? '' : 'changes'}`}>
+                  <h4>In-house counsel final decision: {FINAL_DECISIONS[q.decision] || q.decision}</h4>
+                  {q.finalDecidedAt && <div className="muted" style={{ marginBottom: 6 }}>Recorded {new Date(q.finalDecidedAt).toLocaleString()}</div>}
+                  {q.finalDecisionNote && <p style={{ margin: '4px 0' }}><strong>Rationale:</strong> {q.finalDecisionNote}</p>}
+                  {q.approvedWording && <p style={{ margin: '4px 0' }}><strong>Approved / replacement wording:</strong> {q.approvedWording}</p>}
+                  {q.followupRequest && <p style={{ margin: '4px 0' }}><strong>Follow-up requested:</strong> {q.followupRequest}</p>}
+                </div>}
+              </>;
+            })()}
+            <p className="plain-status">{active.status === 'Found' ? 'AI / local extraction located related wording. Please confirm the full clause in context.' : active.status === 'Deviation' ? 'AI / local extraction flagged wording that differs from your playbook. This is review assistance, not a legal judgment.' : active.status === 'Missing' ? 'No matching text was located. It may use different wording, so have a reviewer verify.' : 'The text or page reference is uncertain. A reviewer should check the original document.'}</p>
+            <div className="evidence-block"><div className="block-label">AI / EXTRACTION ASSISTANCE · SOURCE EVIDENCE <span>{active.evidence.length ? 'Exact text from the document' : 'No quote found'}</span></div>{active.evidence.length ? active.evidence.map((evidence, index) => <blockquote key={index}><span className="page-label">{evidence.estimatedPage ? `Approx. page ${evidence.page}` : `Page ${evidence.page}`}</span><p>{evidence.quote}</p></blockquote>) : <div className="empty-evidence">There is no excerpt to verify for this item. Please inspect the contract directly.</div>}</div>
             {savedSourcePath && (sourceLink ? <a className="source-link-button" href={sourceLink} target="_blank" rel="noreferrer">Open private source file ↗</a> : <button className="source-link-button" onClick={async () => { const { data } = await supabase.storage.from('contract-originals').createSignedUrl(savedSourcePath, 60); setSourceLink(data?.signedUrl || ''); }}>Create secure source link</button>)}
-            <div className="comparison"><div className="block-label">PLAYBOOK EXPECTATION</div><p>{active.expectedSummary}</p><div className="block-label why-label">WHY IT WAS FLAGGED</div><p>{active.factualNote}</p></div>
-            <div className="review-actions"><div className="review-role"><span className="avatar small">{effectiveRole[0]}</span><span><strong>{effectiveRole}</strong><small>{roleInfo[effectiveRole]}</small></span></div><label className="field-label" htmlFor="review-note">Reviewer note</label><textarea id="review-note" placeholder="Add a note or question for the next reviewer…" value={queue[active.clauseId]?.note || ''} onChange={e => setQueue(prev => ({ ...prev, [active.clauseId]: { ...(prev[active.clauseId] || {}), note: e.target.value } }))}/>{can(effectiveRoleCode, 'editCounselFields') && <><label className="field-label" htmlFor="risk-level">Counsel risk assessment</label><select id="risk-level" value={queue[active.clauseId]?.riskLevel || ''} onChange={e => setQueue(prev => ({ ...prev, [active.clauseId]: { ...(prev[active.clauseId] || {}), riskLevel: e.target.value } }))}><option value="">Not assessed</option><option value="low">Low risk</option><option value="medium">Medium risk</option><option value="high">High risk</option></select><label className="field-label" htmlFor="proposed-lang">Proposed wording (for human review only — never auto-applied)</label><textarea id="proposed-lang" placeholder="Draft alternative wording for legal review…" value={queue[active.clauseId]?.proposedLanguage || ''} onChange={e => setQueue(prev => ({ ...prev, [active.clauseId]: { ...(prev[active.clauseId] || {}), proposedLanguage: e.target.value } }))}/></>}{!can(effectiveRoleCode, 'editCounselFields') && (queue[active.clauseId]?.riskLevel || queue[active.clauseId]?.proposedLanguage) && <div className="comparison"><div className="block-label">COUNSEL ASSESSMENT</div><p>{queue[active.clauseId]?.riskLevel ? `Risk: ${queue[active.clauseId].riskLevel}` : ''}{queue[active.clauseId]?.proposedLanguage ? ` — Proposed: ${queue[active.clauseId].proposedLanguage}` : ''}</p></div>}{can(effectiveRoleCode, 'recordFinalLegalDecision') && <><label className="field-label" htmlFor="decision-note">In-house counsel final decision rationale</label><textarea id="decision-note" placeholder="Record the rationale for final legal approval or required changes…" value={queue[active.clauseId]?.finalDecisionNote || ''} onChange={e => setQueue(prev => ({ ...prev, [active.clauseId]: { ...(prev[active.clauseId] || {}), finalDecisionNote: e.target.value } }))}/></>}<div className="action-buttons">{effectiveRoleCode === 'paralegal' ? <button onClick={() => queueAction('Flagged for lawyer review')}>Flag for lawyer</button> : effectiveRoleCode === 'contract_manager' ? <button onClick={() => queueAction('Assigned to contracts counsel')}>Send to contracts counsel</button> : effectiveRoleCode === 'contracts_counsel' ? <><button onClick={() => queueAction('Escalated to in-house counsel')}>Escalate to in-house counsel</button><button className="subtle-button" onClick={() => queueAction('Wording reviewed')}>Mark wording reviewed</button></> : <><button className="primary" onClick={() => queueAction('Decision recorded by in-house counsel')}>Record legal decision</button><button className="subtle-button" onClick={() => queueAction('Returned for changes')}>Return for changes</button></>}</div>{queue[active.clauseId]?.action && <div className="alert success">{queue[active.clauseId].action} · {supabase ? 'saved to your organization' : 'saved in this browser session'}.</div>}{persistenceMessage && <div className="alert success">{persistenceMessage}</div>}<div className="evidence-block"><div className="block-label">AUDIT TRAIL</div>{auditLogs.length ? <div className="audit-list">{auditLogs.slice(0, 8).map(log => <div className="audit-item" key={log.id}><strong>{log.action_type.replace(/_/g, ' ')} · {roleNames[log.actor_role] || log.actor_role}</strong><span>{log.from_status ? `${log.from_status} → ` : ''}{log.to_status || ''} · {new Date(log.created_at).toLocaleString()}</span></div>)}</div> : <p className="muted">No audit events recorded yet.</p>}</div><p className="human-review">This prototype does not make a legal decision. Only in-house counsel may record final legal approval.</p></div>
+            <div className="comparison"><div className="block-label">PLAYBOOK EXPECTATION</div><p>{active.expectedSummary}</p><div className="block-label why-label">WHY IT WAS FLAGGED (ASSISTANCE ONLY)</div><p>{active.factualNote}</p></div>
+            {!can(effectiveRoleCode, 'editCounselFields') && (queue[active.clauseId]?.recommendation || queue[active.clauseId]?.riskLevel || queue[active.clauseId]?.proposedLanguage) && <div className="comparison" style={{ marginTop: 10 }}>
+              <div className="block-label">CONTRACTS COUNSEL RECOMMENDATION</div>
+              <p>{queue[active.clauseId]?.recommendation ? `${COUNSEL_RECOMMENDATIONS[queue[active.clauseId].recommendation] || queue[active.clauseId].recommendation}` : ''}{queue[active.clauseId]?.riskLevel ? ` · ${queue[active.clauseId].riskLevel} risk` : ''}</p>
+              {queue[active.clauseId]?.counselExplanation && <p>{queue[active.clauseId].counselExplanation}</p>}
+              {queue[active.clauseId]?.proposedLanguage && <p><strong>Proposed wording:</strong> {queue[active.clauseId].proposedLanguage}</p>}
+            </div>}
+            <div className="review-actions"><div className="review-role"><span className="avatar small">{effectiveRole[0]}</span><span><strong>{effectiveRole}</strong><small>{roleInfo[effectiveRole]}</small></span></div><label className="field-label" htmlFor="review-note">Factual / reviewer note</label><textarea id="review-note" placeholder="Add a factual note or question for the next reviewer…" value={queue[active.clauseId]?.note || ''} onChange={e => setQueue(prev => ({ ...prev, [active.clauseId]: { ...(prev[active.clauseId] || {}), note: e.target.value } }))}/>
+              {can(effectiveRoleCode, 'assignFinding') && <div className="role-grid">
+                <label>Assign finding to
+                  <select value={queue[active.clauseId]?.assignedRole || 'contracts_counsel'} onChange={e => setQueue(prev => ({ ...prev, [active.clauseId]: { ...(prev[active.clauseId] || {}), assignedRole: e.target.value } }))}>
+                    {Object.entries(roleCodes).map(([label, code]) => <option key={code} value={code}>{label}</option>)}
+                  </select>
+                </label>
+                <label>Finding due date
+                  <input type="date" value={queue[active.clauseId]?.dueDate || ''} onChange={e => setQueue(prev => ({ ...prev, [active.clauseId]: { ...(prev[active.clauseId] || {}), dueDate: e.target.value } }))}/>
+                </label>
+              </div>}
+              {can(effectiveRoleCode, 'editCounselFields') && <>
+                <div className="role-grid">
+                  <label>Risk assessment
+                    <select id="risk-level" value={queue[active.clauseId]?.riskLevel || ''} onChange={e => setQueue(prev => ({ ...prev, [active.clauseId]: { ...(prev[active.clauseId] || {}), riskLevel: e.target.value } }))}>
+                      <option value="">Not assessed</option><option value="low">Low risk</option><option value="medium">Medium risk</option><option value="high">High risk</option>
+                    </select>
+                  </label>
+                  <label>Counsel recommendation
+                    <select value={queue[active.clauseId]?.recommendation || ''} onChange={e => setQueue(prev => ({ ...prev, [active.clauseId]: { ...(prev[active.clauseId] || {}), recommendation: e.target.value } }))}>
+                      <option value="">Select recommendation</option>
+                      {Object.entries(COUNSEL_RECOMMENDATIONS).map(([code, label]) => <option key={code} value={code}>{label}</option>)}
+                    </select>
+                  </label>
+                </div>
+                <label className="field-label" htmlFor="counsel-explanation">Counsel explanation</label>
+                <textarea id="counsel-explanation" placeholder="Explain the legal risk and recommendation…" value={queue[active.clauseId]?.counselExplanation || ''} onChange={e => setQueue(prev => ({ ...prev, [active.clauseId]: { ...(prev[active.clauseId] || {}), counselExplanation: e.target.value } }))}/>
+                <label className="field-label" htmlFor="proposed-lang">Suggested / additional wording (for human review — never auto-applied)</label>
+                <textarea id="proposed-lang" placeholder="Draft revised or additional wording…" value={queue[active.clauseId]?.proposedLanguage || ''} onChange={e => setQueue(prev => ({ ...prev, [active.clauseId]: { ...(prev[active.clauseId] || {}), proposedLanguage: e.target.value } }))}/>
+              </>}
+              {can(effectiveRoleCode, 'recordFinalLegalDecision') && <>
+                <div className="role-grid">
+                  <label>In-house final decision
+                    <select value={queue[active.clauseId]?.pendingDecision || queue[active.clauseId]?.decision || 'approved'} onChange={e => setQueue(prev => ({ ...prev, [active.clauseId]: { ...(prev[active.clauseId] || {}), pendingDecision: e.target.value } }))}>
+                      <option value="approved">Approved as written</option>
+                      <option value="changes_required">Changes required</option>
+                      <option value="needs_more_review">Needs more review</option>
+                    </select>
+                  </label>
+                  {['changes_required', 'needs_more_review'].includes(queue[active.clauseId]?.pendingDecision || 'approved') && <label>Return to
+                    <select value={queue[active.clauseId]?.returnToRole || 'contracts_counsel'} onChange={e => setQueue(prev => ({ ...prev, [active.clauseId]: { ...(prev[active.clauseId] || {}), returnToRole: e.target.value } }))}>
+                      <option value="contracts_counsel">Contracts counsel</option>
+                      <option value="contract_manager">Contract manager</option>
+                    </select>
+                  </label>}
+                </div>
+                <label className="field-label" htmlFor="decision-note">Decision rationale</label>
+                <textarea id="decision-note" placeholder="Record the rationale for this final legal decision…" value={queue[active.clauseId]?.finalDecisionNote || ''} onChange={e => setQueue(prev => ({ ...prev, [active.clauseId]: { ...(prev[active.clauseId] || {}), finalDecisionNote: e.target.value } }))}/>
+                <label className="field-label" htmlFor="approved-wording">Approved / replacement wording (where applicable)</label>
+                <textarea id="approved-wording" placeholder="Record approved or replacement contract wording…" value={queue[active.clauseId]?.approvedWording || ''} onChange={e => setQueue(prev => ({ ...prev, [active.clauseId]: { ...(prev[active.clauseId] || {}), approvedWording: e.target.value } }))}/>
+                {['changes_required', 'needs_more_review'].includes(queue[active.clauseId]?.pendingDecision || 'approved') && <>
+                  <label className="field-label" htmlFor="followup-request">Follow-up request for reviewer</label>
+                  <textarea id="followup-request" placeholder="Describe the follow-up needed…" value={queue[active.clauseId]?.followupRequest || ''} onChange={e => setQueue(prev => ({ ...prev, [active.clauseId]: { ...(prev[active.clauseId] || {}), followupRequest: e.target.value } }))}/>
+                </>}
+              </>}
+              <div className="action-buttons">
+                {effectiveRoleCode === 'paralegal' ? <button onClick={() => queueAction('Flagged for lawyer review')}>Flag for review</button>
+                  : effectiveRoleCode === 'contract_manager' ? <><button onClick={() => queueAction('Assigned to reviewer')}>Assign reviewer</button><button className="subtle-button" onClick={() => queueAction('Assigned to contracts counsel')}>Route to contracts counsel</button></>
+                  : effectiveRoleCode === 'contracts_counsel' ? <><button className="primary" onClick={() => queueAction('Escalated to in-house counsel')}>Send to in-house counsel</button><button className="subtle-button" onClick={() => queueAction('Wording reviewed')}>Mark wording reviewed</button></>
+                  : <><button className="primary" onClick={() => queueAction('Decision recorded by in-house counsel')}>Record final decision</button><button className="subtle-button" onClick={() => queueAction('Returned for changes')}>Return for changes</button></>}
+              </div>
+              {queue[active.clauseId]?.action && <div className="alert success">{queue[active.clauseId].action} · {supabase ? 'shared with your organization' : 'saved in this browser session'}.</div>}
+              {persistenceMessage && <div className="alert success">{persistenceMessage}</div>}
+              {(() => {
+                const q = queue[active.clauseId] || {};
+                const itemHistory = decisionHistory.filter(h => (q.findingId && h.finding_id === q.findingId) || h.finding_id === active.clauseId);
+                return itemHistory.length > 0 && <div className="evidence-block"><div className="block-label">DECISION HISTORY (APPEND-ONLY)</div><div className="audit-list">{itemHistory.map(h => <div className="audit-item" key={h.id}><strong>{FINAL_DECISIONS[h.decision] || h.decision} · {roleNames[h.actor_role] || h.actor_role}</strong><span>{h.rationale ? `${h.rationale} · ` : ''}{h.returned_to_role ? `Returned to ${roleNames[h.returned_to_role] || h.returned_to_role} · ` : ''}{new Date(h.created_at).toLocaleString()}</span></div>)}</div></div>;
+              })()}
+              <div className="evidence-block"><div className="block-label">AUDIT TRAIL</div>{auditLogs.length ? <div className="audit-list">{auditLogs.slice(0, 8).map(log => <div className="audit-item" key={log.id}><strong>{log.action_type.replace(/_/g, ' ')} · {roleNames[log.actor_role] || log.actor_role}</strong><span>{log.from_status ? `${log.from_status} → ` : ''}{log.to_status || ''} · {new Date(log.created_at).toLocaleString()}</span></div>)}</div> : <p className="muted">No audit events recorded yet.</p>}</div>
+              <p className="human-review">AI/local extraction is review assistance only. Only in-house counsel may record final legal approval.</p>
+            </div>
           </> : <div className="empty-detail"><span>✦</span><h3>Select a finding</h3><p>Source quotes, page references, and reviewer actions will appear here.</p></div>}</aside>
         </section>
         <div className="footer-disclaimer">Review assistance only · Text can be missed or misclassified · Original contracts remain untouched · Human review required {supabase ? '· Organization login active' : '· Role preview is not secure sign-in'}</div>
       </>}
     </main>}
 
-    {view === 'queue' && <main className="page simple-page"><div className="eyebrow">ROLE WORKSPACE · {effectiveRole.toUpperCase()}</div><h1>Review queue &amp; matters</h1><p className="intro">{roleInfo[effectiveRole]}</p>
-      {supabase && <section className="card" style={{ marginBottom: 18 }}><h3>{effectiveRole === 'In-house counsel' ? 'Escalated matters & organization risks' : effectiveRole === 'Contract manager' ? 'All organization matters' : 'Assigned organization matters'}</h3>{getRoleDashboardItems(effectiveRoleCode, teamReviews).length ? getRoleDashboardItems(effectiveRoleCode, teamReviews).map(review => <button className="matter-card" key={review.id} onClick={() => openTeamReview(review, review.clause_findings?.[0])}><span><strong>{review.source_name}</strong><small>Status: {review.workflow_status}{review.due_date ? ` · Due ${review.due_date}` : ''}{review.missing_docs_requested ? ` · Missing: ${review.missing_docs_requested}` : ''}</small></span><span className="risk-pill">{roleNames[review.assigned_role] || review.completeness_status || 'Active'}</span></button>) : <p className="muted">No organization matters match this role view yet.</p>}</section>}
-      <section className="card queue-view"><h3>Assigned findings</h3>{supabase ? teamReviews.flatMap(review => (review.clause_findings || []).filter(item => item.assigned_role === membership.role && !['approved','closed'].includes(item.workflow_status)).map(item => <button className="queue-item" key={item.id} onClick={() => openTeamReview(review,item)}><span className={`badge ${badge[item.finding_status]}`}>{labels[item.finding_status]}</span><strong>{item.clause_name}</strong><span>{review.source_name}</span>{item.risk_level && <span className={`risk-pill ${item.risk_level}`}>{item.risk_level} risk</span>}<span>Page {(item.evidence || []).map(e => e.page).join(', ') || '—'} →</span></button>)) : results.filter(item => item.routedToQueue).map(item => <button className="queue-item" key={item.clauseId} onClick={() => { setSelected(item.clauseId); setView('review'); }}><span className={`badge ${badge[item.status]}`}>{labels[item.status]}</span><strong>{item.clauseName}</strong><span>{queue[item.clauseId]?.action || 'Awaiting reviewer'}</span><span>Page {item.evidence.map(e => e.page).join(', ') || '—'} →</span></button>)}{(supabase ? teamReviews.every(review => !(review.clause_findings || []).some(item => item.assigned_role === membership.role && !['approved','closed'].includes(item.workflow_status))) : !results.some(item => item.routedToQueue)) && <div className="empty-detail"><h3>Nothing assigned to {effectiveRole}</h3><p>New items routed to your role will appear here.</p>{can(effectiveRoleCode, 'uploadContract') && <button className="primary" onClick={() => setView('review')}>Go to contract review</button>}</div>}</section>
+    {view === 'queue' && <main className="page simple-page"><div className="eyebrow">SHARED WORKFLOW · {effectiveRole.toUpperCase()}</div><h1>Review queue &amp; shared decisions</h1><p className="intro">{roleInfo[effectiveRole]}</p>
+      {supabase && <div className="queue-filters">
+        <button className={queueFilter === 'all' ? 'primary' : 'subtle-button'} onClick={() => setQueueFilter('all')}>All organization findings</button>
+        <button className={queueFilter === 'mine' ? 'primary' : 'subtle-button'} onClick={() => setQueueFilter('mine')}>Assigned to {effectiveRole}</button>
+        <button className="subtle-button" disabled={syncing} onClick={() => refreshTeamReviews()}>{syncing ? 'Refreshing…' : 'Refresh'}{lastSyncedAt ? ` (${lastSyncedAt})` : ''}</button>
+      </div>}
+      {supabase && <section className="card" style={{ marginBottom: 18 }}><h3>{effectiveRole === 'In-house counsel' ? 'Escalated matters & organization risks' : effectiveRole === 'Contract manager' ? 'All organization matters' : 'Organization matters'}</h3>{getRoleDashboardItems(effectiveRoleCode, teamReviews).length ? getRoleDashboardItems(effectiveRoleCode, teamReviews).map(review => <button className="matter-card" key={review.id} onClick={() => openTeamReview(review, review.clause_findings?.[0])}><span><strong>{review.source_name}</strong><small>Status: {review.workflow_status}{review.due_date ? ` · Due ${review.due_date}` : ''}{review.missing_docs_requested ? ` · Missing: ${review.missing_docs_requested}` : ''}</small></span><span className="risk-pill">{roleNames[review.assigned_role] || review.completeness_status || 'Active'}</span></button>) : <p className="muted">No organization matters match this role view yet.</p>}</section>}
+      <section className="card queue-view"><h3>{queueFilter === 'mine' ? `Assigned to ${effectiveRole}` : 'Shared organization clause findings'}</h3>{supabase ? teamReviews.flatMap(review => (review.clause_findings || []).filter(item => queueFilter === 'all' || (item.assigned_role === membership.role && !['approved','closed'].includes(item.workflow_status))).map(item => <button className="queue-item" key={item.id} onClick={() => openTeamReview(review,item)}><span className={`badge ${badge[item.finding_status]}`}>{labels[item.finding_status]}</span><strong>{item.clause_name}</strong><span>{review.source_name} · {getFindingStage(item.workflow_status, item.final_legal_decision).label}{item.assigned_role ? ` · ${roleNames[item.assigned_role] || item.assigned_role}` : ''}</span>{item.final_legal_decision && <span className="risk-pill low">{FINAL_DECISIONS[item.final_legal_decision] || item.final_legal_decision}</span>}{item.risk_level && <span className={`risk-pill ${item.risk_level}`}>{item.risk_level} risk</span>}<span>Page {(item.evidence || []).map(e => e.page).join(', ') || '—'} →</span></button>)) : results.filter(item => item.routedToQueue).map(item => <button className="queue-item" key={item.clauseId} onClick={() => { setSelected(item.clauseId); setView('review'); }}><span className={`badge ${badge[item.status]}`}>{labels[item.status]}</span><strong>{item.clauseName}</strong><span>{queue[item.clauseId]?.decision ? (FINAL_DECISIONS[queue[item.clauseId]?.decision] || queue[item.clauseId].decision) : (queue[item.clauseId]?.action || 'Awaiting reviewer')}</span><span>Page {item.evidence.map(e => e.page).join(', ') || '—'} →</span></button>)}{(supabase ? teamReviews.every(review => !(review.clause_findings || []).some(item => queueFilter === 'all' || (item.assigned_role === membership.role && !['approved','closed'].includes(item.workflow_status)))) : !results.some(item => item.routedToQueue)) && <div className="empty-detail"><h3>No findings in this view</h3><p>Items flagged or saved for your organization will appear here.</p>{can(effectiveRoleCode, 'uploadContract') && <button className="primary" onClick={() => setView('review')}>Go to contract review</button>}</div>}</section>
       <section className="card" style={{ marginTop: 18 }}><h3>Recent audit trail</h3>{auditLogs.length ? <div className="audit-list">{auditLogs.map(log => <div className="audit-item" key={log.id}><strong>{log.action_type.replace(/_/g, ' ')} · {roleNames[log.actor_role] || log.actor_role}</strong><span>{log.from_status ? `${log.from_status} → ` : ''}{log.to_status || ''} · {new Date(log.created_at).toLocaleString()}</span></div>)}</div> : <p className="muted">No audit events recorded yet.</p>}</section>
     </main>}
 

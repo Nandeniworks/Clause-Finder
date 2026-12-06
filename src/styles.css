@@ -48,3 +48,10 @@ body{font-size:16px;line-height:1.6}
 .risk-pill.high{background:#fbeceb;color:#8f2622}
 .risk-pill.medium{background:#fdf4e3;color:#8a5314}
 .risk-pill.low{background:#eaf5ee;color:#1d5e3a}
+.decision-callout{margin:14px 0;padding:14px 16px;border-radius:12px;border:2px solid #2c4a38;background:#f3f9f5}
+.decision-callout.changes{border-color:#9a5b13;background:#fdf7eb}
+.decision-callout h4{margin:0 0 6px;font-size:13px;letter-spacing:.03em;text-transform:uppercase}
+.stage-bar{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 14px}
+.stage-chip{font-size:11px;padding:3px 9px;border-radius:999px;background:#efeae0;color:#5a5044;font-weight:600}
+.stage-chip.active{background:#3b3127;color:#fff}
+.queue-filters{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}

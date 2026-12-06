@@ -26,11 +26,11 @@ The role selector shown without Supabase configuration is a **local demonstratio
 
 Role membership is assigned in Supabase (`organization_memberships`), never selected or changed by the user. Database RLS policies and triggers (`001_multiorg_review.sql` and `002_role_workflows_audit.sql`) enforce organization isolation, role boundaries, and immutable audit logging (`review_audit_logs`).
 
-### Verifying Each Role in the Deployed App
-1. **Paralegal:** Sign in, upload a contract or load the sample, run **Check contract**, save completeness status/supporting docs, and click **Flag for lawyer** (confirm final approval buttons are not shown).
-2. **Contract manager:** Sign in, open **Review queue & matters**, set assigned role, target deadline, workflow status, or missing-document request, and click **Save matter routing**; click **Send to contracts counsel** on a finding.
-3. **Contracts counsel:** Sign in, confirm upload/intake is disabled, open a matter from **Review queue**, set **Counsel risk assessment** and **Proposed wording**, and click **Mark wording reviewed** or **Escalate to in-house counsel**.
-4. **In-house counsel:** Sign in, view escalated matters & organization risks in **Review queue**, enter **Final decision rationale**, click **Record legal decision** or **Return for changes**, and verify the **Audit trail** records each step.
+### Verifying Each Role in the Deployed App (4 Test Accounts)
+1. **Paralegal:** Sign in, upload a contract or load the sample, run **Check contract**, click **Save to organization**, save **Required-document & completeness check**, select a clause and click **Flag for review** with a factual note (confirm recommendation, assignment, and final decision controls are hidden).
+2. **Contract manager:** Sign in, open **Review queue & shared decisions**, assign a finding's reviewer and due date, click **Assign reviewer** or **Route to contracts counsel**, and verify matter routing/deadlines save.
+3. **Contracts counsel:** Sign in, open the routed finding from **Review queue**, set **Risk assessment**, **Counsel recommendation** (*Keep as written*, *Request changes*, or *Add language*), **Counsel explanation**, and **Suggested / additional wording**, then click **Send to in-house counsel**.
+4. **In-house counsel:** Sign in, open the finding from **Review queue**, record **Approved as written**, **Changes required**, or **Needs more review** with a **Decision rationale** and optional **Approved / replacement wording** (and **Return to** + **Follow-up request** when requesting changes), then confirm all 4 accounts see the updated status, final decision, and append-only **Decision History** without signing out.
 
 ## Local setup
 
@@ -49,7 +49,7 @@ Open `http://127.0.0.1:5173`. Local clause matching works without an AI key. To 
 
 ## Supabase setup
 
-1. Create a Supabase project and apply [`supabase/migrations/001_multiorg_review.sql`](supabase/migrations/001_multiorg_review.sql) followed by [`supabase/migrations/002_role_workflows_audit.sql`](supabase/migrations/002_role_workflows_audit.sql) in its SQL Editor (do not assume migrations have already been run in production).
+1. Create a Supabase project and apply [`supabase/migrations/001_multiorg_review.sql`](supabase/migrations/001_multiorg_review.sql), [`supabase/migrations/002_role_workflows_audit.sql`](supabase/migrations/002_role_workflows_audit.sql), and [`supabase/migrations/003_shared_clause_decisions.sql`](supabase/migrations/003_shared_clause_decisions.sql) in order in its SQL Editor (do not assume migrations have already been run in production). Optional: enable **Supabase Realtime** on `clause_findings`, `contract_reviews`, and `clause_decision_history` for instant cross-tab updates (the **Refresh** button also updates on demand).
 2. In **Supabase → Authentication → URL Configuration**, set:
    - **Site URL** (local): `http://127.0.0.1:5173` (or your deployed Vercel URL `https://<your-app>.vercel.app` when live).
    - **Redirect URLs** (add all addresses you use):
