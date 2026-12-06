@@ -175,10 +175,24 @@ export async function loadUserMemberships(client, userId) {
       nameById = {};
     }
 
-    const memberships = rows.map((row) => ({
-      ...row,
-      organizations: { name: nameById[row.organization_id] || 'Organization' }
-    }));
+    const memberships = rows
+      .map((row) => {
+        const normalizedRole = String(row.role || '').trim().toLowerCase();
+        if (!ROLE_NAMES[normalizedRole]) return null;
+        return {
+          ...row,
+          role: normalizedRole,
+          organizations: { name: nameById[row.organization_id] || 'Organization' }
+        };
+      })
+      .filter(Boolean);
+
+    if (rows.length > 0 && memberships.length === 0) {
+      return {
+        memberships: [],
+        error: 'An unrecognized role value was found in organization_memberships. Ask your administrator to set a valid role (paralegal, contract_manager, contracts_counsel, or in_house_counsel).'
+      };
+    }
 
     return { memberships, error: '' };
   } catch (err) {

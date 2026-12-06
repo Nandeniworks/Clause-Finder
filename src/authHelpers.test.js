@@ -100,6 +100,20 @@ test('loadUserMemberships reports membership query errors and handles empty rows
   const empty = await loadUserMemberships(emptyClient, 'user-1');
   assert.equal(empty.error, '');
   assert.equal(empty.memberships.length, 0);
+
+  const invalidRoleClient = {
+    from() {
+      return {
+        select() { return this; },
+        async eq() {
+          return { data: [{ organization_id: 'org-1', role: 'unknown_role' }], error: null };
+        }
+      };
+    }
+  };
+  const invalidRole = await loadUserMemberships(invalidRoleClient, 'user-1');
+  assert.equal(invalidRole.memberships.length, 0);
+  assert.match(invalidRole.error, /unrecognized role/i);
 });
 
 test('canRolePerformAction enforces all 4 role boundaries', () => {
