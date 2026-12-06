@@ -1,10 +1,11 @@
 import React from 'react';
 
 const PREVIEW_FINDINGS = [
-  { name: 'Limitation of Liability', page: 'Page 2', status: 'Differs from playbook', tone: 'caution' },
-  { name: 'Indemnification', page: 'Page 2', status: 'Matches playbook', tone: 'good' },
-  { name: 'Confidentiality', page: 'Page 1', status: 'Matches playbook', tone: 'good' },
-  { name: 'Data Protection', page: 'No excerpt', status: 'Needs review', tone: 'missing' }
+  { name: 'Limitation of Liability', page: 'Page 2 · §6', status: 'Differs from sample', tone: 'caution' },
+  { name: 'Indemnification', page: 'Page 2 · §5', status: 'Matches sample', tone: 'good' },
+  { name: 'Confidentiality', page: 'Page 1 · §3', status: 'Matches sample', tone: 'good' },
+  { name: 'Data Protection', page: 'Page 3 · §8', status: 'Differs from sample', tone: 'caution' },
+  { name: 'Termination', page: 'Page 3 · §7', status: 'Matches sample', tone: 'good' }
 ];
 
 const TEAM_ROLES = [
@@ -143,8 +144,8 @@ export default function LandingPage({ onReviewContract, onSignIn, isSignedIn }) 
 
             <div className="rr-preview" aria-label="Clause Finder workspace preview">
               <div className="rr-preview-bar">
-                <span>Master Services Agreement (Sample)</span>
-                <span className="rr-preview-tag">Local review · Original untouched</span>
+                <span>Sample Services Agreement (Demo Only)</span>
+                <span className="rr-preview-tag">Sample — for demonstration only</span>
               </div>
               <div className="rr-preview-grid">
                 <div className="rr-preview-doc">
@@ -171,9 +172,9 @@ export default function LandingPage({ onReviewContract, onSignIn, isSignedIn }) 
                     ))}
                   </ul>
                   <div className="rr-preview-decision">
-                    <span className="rr-decision-label">IN-HOUSE COUNSEL</span>
+                    <span className="rr-decision-label">EXAMPLE DECISION (DEMO ONLY)</span>
                     <div className="rr-decision-row">
-                      <span>Decision</span>
+                      <span>Sample status</span>
                       <span className="rr-decision-pill">Changes required</span>
                     </div>
                   </div>

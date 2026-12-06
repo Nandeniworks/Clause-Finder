@@ -5,7 +5,7 @@ import './styles.css';
 import LandingPage from './LandingPage.jsx';
 import { DEFAULT_PLAYBOOK, SAMPLE_CONTRACT_NAME, SAMPLE_CONTRACT_PAGES } from './sampleData.js';
 import { parseContractFile } from './parser.js';
-import { analyzeContractLocally, mergeVerifiedCloudEvidence, validateCloudEvidence } from './analyzer.js';
+import { analyzeContractLocally } from './analyzer.js';
 import {
   ROLE_CODES,
   ROLE_NAMES,
@@ -37,7 +37,6 @@ const badge = { Found: 'good', Deviation: 'caution', Missing: 'missing', 'Needs 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
 const supabaseKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
 const supabase = supabaseUrl && supabaseKey ? createClient(supabaseUrl, supabaseKey) : null;
-const cloudEnabled = import.meta.env.DEV || (import.meta.env.VITE_ENABLE_CLOUD_AI === 'true' && Boolean(supabase));
 const roleCodes = ROLE_CODES;
 const roleNames = ROLE_NAMES;
 
@@ -100,8 +99,6 @@ function App() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('Upload a contract to begin. I’ll check it against the selected playbook and show the exact text I find.');
   const [error, setError] = useState('');
-  const [cloudConsent, setCloudConsent] = useState(false);
-  const [useAI, setUseAI] = useState(false);
   const [playbookOpen, setPlaybookOpen] = useState(false);
 
   const counts = useMemo(() => results.reduce((out, item) => ({ ...out, [item.status]: (out[item.status] || 0) + 1 }), {}), [results]);
@@ -188,6 +185,30 @@ function App() {
       .select('id,review_id,finding_id,actor_role,decision,rationale,approved_wording,returned_to_role,followup_request,created_at')
       .eq('organization_id', organizationId).order('created_at', { ascending: false }).limit(50);
     if (hist) setDecisionHistory(hist);
+
+    const { data: orgRules } = await supabase.from('organization_playbook_rules')
+      .select('clause_id,clause_name,enabled,expected_summary,keywords,deviation_terms,deviation_reason,source_document,jurisdiction,effective_date,approved_by_name')
+      .eq('organization_id', organizationId);
+    if (orgRules?.length) {
+      const byId = Object.fromEntries(orgRules.map(r => [r.clause_id, r]));
+      setPlaybook(DEFAULT_PLAYBOOK.map(item => {
+        const stored = byId[item.id];
+        if (!stored) return item;
+        return {
+          ...item,
+          enabled: stored.enabled,
+          ruleSourceType: 'counsel_approved',
+          sourceDocument: stored.source_document || '',
+          jurisdiction: stored.jurisdiction || '',
+          effectiveDate: stored.effective_date || '',
+          approvedByReviewer: stored.approved_by_name || '',
+          expectedSummary: stored.expected_summary || item.expectedSummary,
+          keywords: Array.isArray(stored.keywords) && stored.keywords.length ? stored.keywords : item.keywords,
+          deviationTerms: Array.isArray(stored.deviation_terms) ? stored.deviation_terms : item.deviationTerms,
+          deviationReason: stored.deviation_reason || item.deviationReason
+        };
+      }));
+    }
     setSyncing(false);
   }
 
@@ -375,7 +396,7 @@ function App() {
 
   async function loadContract(file) {
     if (!file) return;
-    setBusy(true); setError(''); setCloudConsent(false); setMessage(`Reading ${file.name} in this browser…`); setResults([]); setDoc(null); setSavedReviewId('');
+    setBusy(true); setError(''); setMessage(`Reading ${file.name} in this browser…`); setResults([]); setDoc(null); setSavedReviewId('');
     try {
       const parsed = await parseContractFile(file);
       setDoc(parsed); setMessage(`I read ${file.name}. When you’re ready, choose “Check contract” to compare it with your playbook.`);
@@ -389,27 +410,14 @@ function App() {
     const data = new TextEncoder().encode(SAMPLE_CONTRACT_PAGES.map(page => page.text).join('\n\n'));
     const hash = await crypto.subtle.digest('SHA-256', data);
     const parsed = { fileName: SAMPLE_CONTRACT_NAME, fileSize: data.byteLength, fileType: 'FICTIONAL SAMPLE', sha256: [...new Uint8Array(hash)].map(b => b.toString(16).padStart(2, '0')).join(''), originalFile: null, pages: SAMPLE_CONTRACT_PAGES, extractionReliable: true, pageMappingReliable: true };
-    setDoc(parsed); setError(''); setCloudConsent(false); setResults([]); setSelected(''); setSavedReviewId(''); setMessage('Fictional sample ready. Choose “Check contract” to see how the review works.')
+    setDoc(parsed); setError(''); setResults([]); setSelected(''); setSavedReviewId(''); setMessage('Fictional sample ready. Choose “Check contract” to see how the review works.')
   }
 
   async function analyze(parsed = doc) {
     if (!parsed) return;
-    let found = analyzeContractLocally(parsed, playbook);
-    let analysisNotice = '';
-    if (useAI && cloudConsent && cloudEnabled) {
-      try {
-        setMessage('Checking locally and asking Groq for possible clause locations…');
-        const headers = { 'Content-Type': 'application/json' };
-        if (session?.access_token) headers.Authorization = `Bearer ${session.access_token}`;
-        const response = await fetch('/api/extract', { method: 'POST', headers, body: JSON.stringify({ pages: parsed.pages, playbook: playbook.filter(item => item.enabled), organizationId }) });
-        const data = await response.json();
-        const verified = validateCloudEvidence(data.results, parsed, playbook);
-        if (data.mode === 'cloud' && verified) found = mergeVerifiedCloudEvidence(found, verified);
-        else if (data.message) analysisNotice = `${data.message} Showing local findings.`;
-      } catch { analysisNotice = 'Groq could not be reached. Showing local findings; no AI suggestion was used.'; }
-    }
+    const found = analyzeContractLocally(parsed, playbook);
     setResults(found); setSelected(found[0]?.clauseId || '');
-    setMessage(`Check complete: ${found.length} selected clause types reviewed. Items that differ, were not located, or need a closer look are marked for human review.${analysisNotice ? ` ${analysisNotice}` : ''}`);
+    setMessage(`Check complete: ${found.length} selected clause types reviewed. Items that differ, were not located, or need a closer look are marked for human review.`);
   }
 
   async function saveReview() {
@@ -587,7 +595,52 @@ function App() {
   }
 
   function onPlaybookField(id, field, value) {
-    setPlaybook(prev => prev.map(item => item.id === id ? { ...item, [field]: field === 'enabled' ? value : field === 'expectedSummary' ? value : value.split(',').map(part => part.trim()).filter(Boolean) } : item));
+    const textFields = new Set(['expectedSummary', 'sourceDocument', 'jurisdiction', 'effectiveDate', 'approvedByReviewer']);
+    setPlaybook(prev => prev.map(item => {
+      if (item.id !== id) return item;
+      const nextVal = field === 'enabled' ? value : textFields.has(field) ? value : value.split(',').map(part => part.trim()).filter(Boolean);
+      const updated = { ...item, [field]: nextVal };
+      if (updated.sourceDocument?.trim() && updated.approvedByReviewer?.trim()) {
+        updated.ruleSourceType = 'counsel_approved';
+      } else {
+        updated.ruleSourceType = 'illustrative_sample';
+      }
+      return updated;
+    }));
+  }
+
+  async function savePlaybookRules() {
+    if (!supabase || !organizationId || !can(effectiveRoleCode, 'editCounselFields')) {
+      setPersistenceMessage('Only Contracts Counsel or In-house Counsel can save counsel-approved organization playbook rules.');
+      return;
+    }
+    const counselRules = playbook.filter(item => item.sourceDocument?.trim() && item.approvedByReviewer?.trim());
+    if (!counselRules.length) {
+      setPersistenceMessage('Add a Source document and Approved by reviewer on at least one rule before saving.');
+      return;
+    }
+    const payload = counselRules.map(item => ({
+      organization_id: organizationId,
+      clause_id: item.id,
+      clause_name: item.name,
+      enabled: item.enabled,
+      expected_summary: item.expectedSummary,
+      keywords: item.keywords,
+      deviation_terms: item.deviationTerms || [],
+      deviation_reason: item.deviationReason || '',
+      source_document: item.sourceDocument.trim(),
+      jurisdiction: item.jurisdiction?.trim() || '',
+      effective_date: item.effectiveDate || new Date().toISOString().slice(0, 10),
+      approved_by_user_id: user.id,
+      approved_by_name: item.approvedByReviewer.trim(),
+      updated_at: new Date().toISOString()
+    }));
+    const { error: err } = await supabase.from('organization_playbook_rules').upsert(payload, { onConflict: 'organization_id,clause_id' });
+    if (err) setPersistenceMessage(`Could not save playbook rules (${err.message}).`);
+    else {
+      setPersistenceMessage('Saved counsel-approved playbook rules for your organization.');
+      await refreshTeamReviews();
+    }
   }
 
   if (import.meta.env.PROD && !supabase) return <AccessGate title="Workspace setup required" message="This deployment is missing its Supabase sign-in settings. Contract access is disabled until the workspace administrator configures them."/>;
@@ -634,12 +687,12 @@ function App() {
         {doc && <div className="document-chip"><span className="doc-icon">{doc.fileType === 'PDF' ? 'PDF' : doc.fileType === 'DOCX' ? 'DOCX' : 'TXT'}</span><span><strong>{doc.fileName}</strong><small>{doc.pages.length} pages · Original kept unchanged in memory · {doc.pageMappingReliable ? 'page references available' : 'page references estimated'}</small></span><button aria-label="Remove contract" onClick={() => { setDoc(null); setResults([]); setMessage('Upload a contract to begin. I’ll check it against the selected playbook and show the exact text I find.'); }}>×</button></div>}
         {error && <div className="alert error">{error}</div>}
         {playbookOpen && <div className="playbook-preview"><strong>Selected playbook includes {playbook.filter(c => c.enabled).length} clause types</strong><p>Clause presence is a text-finding result; differences are comparisons against these expectations. A qualified reviewer makes every legal decision.</p><button onClick={() => setView('playbook')}>Edit playbook →</button></div>}
-        <div className="analysis-options"><label className="ai-toggle"><input type="checkbox" checked={useAI} disabled={!cloudEnabled} onChange={e => setUseAI(e.target.checked)}/><span><strong>Use Groq AI to suggest additional clause locations</strong><small>{cloudEnabled ? 'Suggestions are checked against exact source text before display.' : 'Cloud AI is disabled in this deployment until secure sign-in and organization access are configured.'}</small></span></label><label className="consent"><input type="checkbox" checked={cloudConsent} onChange={e => setCloudConsent(e.target.checked)} disabled={!useAI || !cloudEnabled}/><span>I understand and consent to send this document’s extracted text to Groq for this analysis.</span></label></div>
-        <div className="intake-footer"><span>✦&nbsp; {doc?.fileType === 'FICTIONAL SAMPLE' ? 'Fictional sample' : 'Local text extraction'} · No legal advice or contract rewrites</span><button className="primary" disabled={!doc || !doc.pages.length || busy || (useAI && !cloudConsent)} onClick={() => analyze()}>{busy ? 'Checking…' : 'Check contract'} <span>→</span></button></div>
+        <div className="intake-footer"><span>✦&nbsp; {doc?.fileType === 'FICTIONAL SAMPLE' ? 'Fictional sample' : 'Local text extraction'} · No legal advice or contract rewrites</span><button className="primary" disabled={!doc || !doc.pages.length || busy} onClick={() => analyze()}>{busy ? 'Checking…' : 'Check contract'} <span>→</span></button></div>
       </section>
 
       {results.length > 0 && <>
         <div className="results-heading"><div><div className="eyebrow">02 · REVIEW FINDINGS</div><h2>Here’s what I found</h2><p>Select a row to inspect its source evidence and next step.</p></div><div className="result-count">{results.length} clause types checked</div></div>
+        {doc?.fileType === 'FICTIONAL SAMPLE' && <div className="alert" style={{ marginLeft: 0, marginBottom: 14, background: '#fdf4e3', color: '#6b4210', border: '1px solid #ead3aa' }}><strong>Sample — for demonstration only:</strong> This fictional Sample Services Agreement and its illustrative findings are for walkthroughs only, not real legal advice or a counsel-approved position.</div>}
         {supabase && !savedReviewId && can(effectiveRoleCode, 'uploadContract') && <div className="save-review-banner"><span><strong>Share this review with your organization</strong><small>Saves the contract name, exact clause excerpts, and findings. Original stays in this browser unless you select private storage.</small><label className="store-original"><input type="checkbox" checked={storeOriginal} onChange={e => setStoreOriginal(e.target.checked)} disabled={!doc?.originalFile}/><span>Also store the original in the organization’s private contract folder for authorized reviewers.</span></label></span><button className="primary" onClick={saveReview}>Save to organization</button></div>}
         {can(effectiveRoleCode, 'runCompletenessCheck') && <section className="role-panel" aria-label="Document completeness check">
           <h3>Required-document &amp; completeness check</h3>
@@ -703,7 +756,7 @@ function App() {
                   {q.dueDate && <span className="stage-chip">Due: {q.dueDate}</span>}
                 </div>
                 {q.decision && <div className={`decision-callout ${q.decision === 'approved' ? '' : 'changes'}`}>
-                  <h4>In-house counsel final decision: {FINAL_DECISIONS[q.decision] || q.decision}</h4>
+                  <h4>{supabase ? `In-house counsel final decision: ${FINAL_DECISIONS[q.decision] || q.decision}` : `Example decision (demo only — not a real legal conclusion): ${FINAL_DECISIONS[q.decision] || q.decision}`}</h4>
                   {q.finalDecidedAt && <div className="muted" style={{ marginBottom: 6 }}>Recorded {new Date(q.finalDecidedAt).toLocaleString()}</div>}
                   {q.finalDecisionNote && <p style={{ margin: '4px 0' }}><strong>Rationale:</strong> {q.finalDecisionNote}</p>}
                   {q.approvedWording && <p style={{ margin: '4px 0' }}><strong>Approved / replacement wording:</strong> {q.approvedWording}</p>}
@@ -714,7 +767,7 @@ function App() {
             <p className="plain-status">{active.status === 'Found' ? 'AI / local extraction located related wording. Please confirm the full clause in context.' : active.status === 'Deviation' ? 'AI / local extraction flagged wording that differs from your playbook. This is review assistance, not a legal judgment.' : active.status === 'Missing' ? 'No matching text was located. It may use different wording, so have a reviewer verify.' : 'The text or page reference is uncertain. A reviewer should check the original document.'}</p>
             <div className="evidence-block"><div className="block-label">AI / EXTRACTION ASSISTANCE · SOURCE EVIDENCE <span>{active.evidence.length ? 'Exact text from the document' : 'No quote found'}</span></div>{active.evidence.length ? active.evidence.map((evidence, index) => <blockquote key={index}><span className="page-label">{evidence.estimatedPage ? `Approx. page ${evidence.page}` : `Page ${evidence.page}`}</span><p>{evidence.quote}</p></blockquote>) : <div className="empty-evidence">There is no excerpt to verify for this item. Please inspect the contract directly.</div>}</div>
             {savedSourcePath && (sourceLink ? <a className="source-link-button" href={sourceLink} target="_blank" rel="noreferrer">Open private source file ↗</a> : <button className="source-link-button" onClick={async () => { const { data } = await supabase.storage.from('contract-originals').createSignedUrl(savedSourcePath, 60); setSourceLink(data?.signedUrl || ''); }}>Create secure source link</button>)}
-            <div className="comparison"><div className="block-label">PLAYBOOK EXPECTATION</div><p>{active.expectedSummary}</p><div className="block-label why-label">WHY IT WAS FLAGGED (ASSISTANCE ONLY)</div><p>{active.factualNote}</p></div>
+            <div className="comparison"><div className="block-label">PLAYBOOK POSITION · {active.positionSource || 'Illustrative sample position'}</div><p>{active.expectedSummary}</p><div className="block-label why-label">WHY IT WAS FLAGGED (ASSISTANCE ONLY)</div><p>{active.factualNote}</p></div>
             {!can(effectiveRoleCode, 'editCounselFields') && (queue[active.clauseId]?.recommendation || queue[active.clauseId]?.riskLevel || queue[active.clauseId]?.proposedLanguage) && <div className="comparison" style={{ marginTop: 10 }}>
               <div className="block-label">CONTRACTS COUNSEL RECOMMENDATION</div>
               <p>{queue[active.clauseId]?.recommendation ? `${COUNSEL_RECOMMENDATIONS[queue[active.clauseId].recommendation] || queue[active.clauseId].recommendation}` : ''}{queue[active.clauseId]?.riskLevel ? ` · ${queue[active.clauseId].riskLevel} risk` : ''}</p>
@@ -809,7 +862,24 @@ function App() {
       <section className="card" style={{ marginTop: 18 }}><h3>Recent audit trail</h3>{auditLogs.length ? <div className="audit-list">{auditLogs.map(log => <div className="audit-item" key={log.id}><strong>{log.action_type.replace(/_/g, ' ')} · {roleNames[log.actor_role] || log.actor_role}</strong><span>{log.from_status ? `${log.from_status} → ` : ''}{log.to_status || ''} · {new Date(log.created_at).toLocaleString()}</span></div>)}</div> : <p className="muted">No audit events recorded yet.</p>}</section>
     </main>}
 
-    {view === 'playbook' && <main className="page simple-page"><div className="eyebrow">ORGANIZATION STANDARD</div><h1>Playbook</h1><p className="intro">Choose clause types and describe the wording your organization expects. These are review prompts, not legal rules.</p><div className="playbook-list">{playbook.map(item => <section className="card playbook-card" key={item.id}><label className="playbook-title"><input type="checkbox" checked={item.enabled} onChange={e => onPlaybookField(item.id, 'enabled', e.target.checked)}/><strong>{item.name}</strong></label><label className="field-label">What should the reviewer look for?</label><textarea value={item.expectedSummary} onChange={e => onPlaybookField(item.id, 'expectedSummary', e.target.value)}/><label className="field-label">Search phrases (separated by commas)</label><textarea value={item.keywords.join(', ')} onChange={e => onPlaybookField(item.id, 'keywords', e.target.value)}/></section>)}</div><div className="playbook-bottom"><span>Keep the playbook aligned with your organization’s approved review standards.</span><button className="primary" disabled={!doc?.pages?.length} onClick={() => { setView('review'); if (doc?.pages?.length) analyze(); }}>Save and check contract</button></div></main>}
+    {view === 'playbook' && <main className="page simple-page"><div className="eyebrow">ORGANIZATION STANDARD</div><h1>Playbook</h1><p className="intro">Choose clause types and describe your organization’s expected wording. Rules without counsel approval metadata are labeled <strong>Illustrative sample position</strong>. AI may compare clauses to stored rules, but cannot create authoritative playbook rules itself.</p>
+      {persistenceMessage && <div className="alert success" style={{ marginBottom: 14 }}>{persistenceMessage}</div>}
+      <div className="playbook-list">{playbook.map(item => <section className="card playbook-card" key={item.id}>
+        <div className="detail-title" style={{ marginBottom: 8 }}>
+          <label className="playbook-title" style={{ marginBottom: 0 }}><input type="checkbox" checked={item.enabled} onChange={e => onPlaybookField(item.id, 'enabled', e.target.checked)}/><strong>{item.name}</strong></label>
+          <span className={`risk-pill ${item.ruleSourceType === 'counsel_approved' ? 'low' : ''}`}>{item.ruleSourceType === 'counsel_approved' ? 'Counsel-approved rule' : 'Illustrative sample position'}</span>
+        </div>
+        <label className="field-label">What should the reviewer look for?</label><textarea value={item.expectedSummary} onChange={e => onPlaybookField(item.id, 'expectedSummary', e.target.value)}/>
+        <label className="field-label">Search phrases (separated by commas)</label><textarea value={item.keywords.join(', ')} onChange={e => onPlaybookField(item.id, 'keywords', e.target.value)}/>
+        <div className="role-grid">
+          <label>Source document<input type="text" placeholder="e.g. Commercial Playbook v2.1" disabled={supabase && !can(effectiveRoleCode, 'editCounselFields')} value={item.sourceDocument || ''} onChange={e => onPlaybookField(item.id, 'sourceDocument', e.target.value)}/></label>
+          <label>Jurisdiction<input type="text" placeholder="e.g. Delaware / US" disabled={supabase && !can(effectiveRoleCode, 'editCounselFields')} value={item.jurisdiction || ''} onChange={e => onPlaybookField(item.id, 'jurisdiction', e.target.value)}/></label>
+          <label>Effective date<input type="date" disabled={supabase && !can(effectiveRoleCode, 'editCounselFields')} value={item.effectiveDate || ''} onChange={e => onPlaybookField(item.id, 'effectiveDate', e.target.value)}/></label>
+          <label>Approved by reviewer<input type="text" placeholder="Counsel name" disabled={supabase && !can(effectiveRoleCode, 'editCounselFields')} value={item.approvedByReviewer || ''} onChange={e => onPlaybookField(item.id, 'approvedByReviewer', e.target.value)}/></label>
+        </div>
+      </section>)}</div>
+      <div className="playbook-bottom"><span>Only counsel roles may save authoritative organization playbook rules.</span><div className="action-buttons" style={{ marginTop: 0 }}>{supabase && can(effectiveRoleCode, 'editCounselFields') && <button className="subtle-button" onClick={savePlaybookRules}>Save counsel-approved rules</button>}<button className="primary" disabled={!doc?.pages?.length} onClick={() => { setView('review'); if (doc?.pages?.length) analyze(); }}>Save and check contract</button></div></div>
+    </main>}
   </div>;
 }
 

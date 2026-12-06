@@ -127,6 +127,11 @@ export function analyzeContractLocally(parsedDoc, playbook) {
   const enabledClauses = playbook.filter((c) => c.enabled);
 
   return enabledClauses.map((clause) => {
+    const positionPrefix =
+      clause.ruleSourceType === 'counsel_approved'
+        ? `Counsel-approved playbook rule (${clause.sourceDocument || 'Internal standard'}${clause.jurisdiction ? ` · ${clause.jurisdiction}` : ''})`
+        : 'Illustrative sample position';
+
     if (!parsedDoc.extractionReliable) {
       return {
         clauseId: clause.id,
@@ -137,6 +142,7 @@ export function analyzeContractLocally(parsedDoc, playbook) {
           parsedDoc.reliabilityReason ||
           'Source text extraction was unreliable; cannot verify clause presence locally.',
         expectedSummary: clause.expectedSummary,
+        positionSource: positionPrefix,
         routedToQueue: true
       };
     }
@@ -216,6 +222,7 @@ export function analyzeContractLocally(parsedDoc, playbook) {
         factualNote:
           'No dedicated clause section matched the configured playbook keywords. Routed to reviewer queue.',
         expectedSummary: clause.expectedSummary,
+        positionSource: positionPrefix,
         routedToQueue: true
       };
     }
@@ -239,6 +246,7 @@ export function analyzeContractLocally(parsedDoc, playbook) {
         evidence: selectedMatches,
         factualNote: `${clause.deviationReason} Matched wording: "${matchedDeviations.join('", "')}".`,
         expectedSummary: clause.expectedSummary,
+        positionSource: positionPrefix,
         routedToQueue: true
       };
     }
@@ -261,6 +269,7 @@ export function analyzeContractLocally(parsedDoc, playbook) {
         evidence: selectedMatches,
         factualNote: `Verbatim text found, but flagged for human check: ${reasons.join(' ')}`,
         expectedSummary: clause.expectedSummary,
+        positionSource: positionPrefix,
         routedToQueue: true
       };
     }
@@ -273,6 +282,7 @@ export function analyzeContractLocally(parsedDoc, playbook) {
       factualNote:
         'Verbatim section matches playbook keywords; no configured deviation wording detected.',
       expectedSummary: clause.expectedSummary,
+      positionSource: positionPrefix,
       routedToQueue: false
     };
   });
