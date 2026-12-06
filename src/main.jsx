@@ -55,6 +55,7 @@ function App() {
   const [authLoading, setAuthLoading] = useState(Boolean(supabase));
   const [membershipLoading, setMembershipLoading] = useState(Boolean(supabase));
   const [membershipCheckedUserId, setMembershipCheckedUserId] = useState('');
+  const checkedUserIdRef = React.useRef('');
   const [membershipError, setMembershipError] = useState('');
   const [authBusy, setAuthBusy] = useState(false);
   const [needsEmailVerification, setNeedsEmailVerification] = useState(false);
@@ -141,7 +142,11 @@ function App() {
       const initialUser = data?.session?.user || null;
       setSession(data?.session || null);
       setUser(initialUser);
-      if (initialUser) setMembershipLoading(true);
+      if (initialUser && initialUser.id !== checkedUserIdRef.current) {
+        setMembershipLoading(true);
+      } else {
+        setMembershipLoading(false);
+      }
       setAuthLoading(false);
     }).catch((err) => {
       setAuthError(formatAuthError(err, 'session').message);
@@ -156,16 +161,18 @@ function App() {
         setAuthError('');
         setAuthNotice('');
       } else if (event === 'SIGNED_OUT') {
+        checkedUserIdRef.current = '';
         setMemberships([]);
         setActiveOrgId('');
         setMembershipCheckedUserId('');
         setMembershipError('');
+        setMembershipLoading(false);
         setTeamReviews([]);
         setSavedReviewId('');
         setSavedSourcePath('');
         setSourceLink('');
         setAuthMode('sign-in');
-      } else if (nextUser) {
+      } else if (nextUser && nextUser.id !== checkedUserIdRef.current) {
         setMembershipLoading(true);
       }
     });
@@ -174,6 +181,7 @@ function App() {
 
   async function loadMemberships(targetUser = user) {
     if (!supabase || !targetUser) {
+      checkedUserIdRef.current = '';
       setMemberships([]);
       setMembershipCheckedUserId('');
       setMembershipError('');
@@ -183,6 +191,7 @@ function App() {
     setMembershipLoading(true);
     setMembershipError('');
     const { memberships: loaded, error: errMsg } = await loadUserMemberships(supabase, targetUser.id);
+    checkedUserIdRef.current = targetUser.id;
     setMemberships(loaded);
     setMembershipCheckedUserId(targetUser.id);
     if (errMsg) {
