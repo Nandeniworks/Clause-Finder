@@ -46,8 +46,40 @@ export default function LandingPage({ onReviewContract, onSignIn, isSignedIn }) 
         </nav>
       </header>
 
-      <main id="top">
-        <section className="rr-hero">
+      <main id="top" className="rr-main">
+        <div className="rr-hero-wrap">
+          <svg
+            className="rr-scales-watermark"
+            viewBox="0 0 440 440"
+            fill="none"
+            xmlns="http://www.w3.org/2000/svg"
+            aria-hidden="true"
+          >
+            {/* Outer circular seal rings */}
+            <circle cx="220" cy="220" r="204" stroke="currentColor" strokeWidth="1" strokeDasharray="3 5" />
+            <circle cx="220" cy="220" r="188" stroke="currentColor" strokeWidth="1.2" />
+            <circle cx="220" cy="220" r="154" stroke="currentColor" strokeWidth="0.75" />
+            {/* Cardinal document ticks */}
+            <line x1="220" y1="8" x2="220" y2="28" stroke="currentColor" strokeWidth="1" />
+            <line x1="220" y1="412" x2="220" y2="432" stroke="currentColor" strokeWidth="1" />
+            <line x1="8" y1="220" x2="28" y2="220" stroke="currentColor" strokeWidth="1" />
+            <line x1="412" y1="220" x2="432" y2="220" stroke="currentColor" strokeWidth="1" />
+            {/* Scales of justice line-art */}
+            <line x1="220" y1="92" x2="220" y2="330" stroke="currentColor" strokeWidth="1.6" />
+            <path d="M178 330 H262 M194 330 L204 314 H236 L246 330" stroke="currentColor" strokeWidth="1.4" />
+            <circle cx="220" cy="92" r="6" stroke="currentColor" strokeWidth="1.4" />
+            <path d="M124 142 Q172 126 220 134 Q268 126 316 142" stroke="currentColor" strokeWidth="1.5" />
+            {/* Left pan */}
+            <line x1="124" y1="142" x2="96" y2="228" stroke="currentColor" strokeWidth="1" />
+            <line x1="124" y1="142" x2="152" y2="228" stroke="currentColor" strokeWidth="1" />
+            <path d="M90 228 Q124 256 158 228 Z" stroke="currentColor" strokeWidth="1.4" />
+            {/* Right pan */}
+            <line x1="316" y1="142" x2="288" y2="228" stroke="currentColor" strokeWidth="1" />
+            <line x1="316" y1="142" x2="344" y2="228" stroke="currentColor" strokeWidth="1" />
+            <path d="M282 228 Q316 256 350 228 Z" stroke="currentColor" strokeWidth="1.4" />
+          </svg>
+
+          <section className="rr-hero">
           <div className="rr-hero-copy">
             <p className="rr-eyebrow">CONTRACT REVIEW WORKSPACE</p>
             <h1>Review contracts with clarity.</h1>
@@ -102,6 +134,7 @@ export default function LandingPage({ onReviewContract, onSignIn, isSignedIn }) 
             </div>
           </div>
         </section>
+        </div>
 
         <section id="how-it-works" className="rr-section">
           <div className="rr-section-head">
