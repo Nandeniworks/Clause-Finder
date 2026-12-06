@@ -39,9 +39,25 @@ Open `http://127.0.0.1:5173`. Local clause matching works without an AI key. To 
 ## Supabase setup
 
 1. Create a Supabase project and apply [`supabase/migrations/001_multiorg_review.sql`](supabase/migrations/001_multiorg_review.sql) in its SQL Editor.
-2. Add authorized users in Supabase Auth. Create the organization and membership rows using the SQL Editor or a trusted admin process. Do not let users assign themselves roles.
-3. Create a `.env.local` file based on `.env.example` with the Supabase project URL and public anon/publishable key. The public key is expected in a browser; never put a service-role key there.
-4. For Vercel, add the matching server variables `SUPABASE_URL` and `SUPABASE_ANON_KEY`. Keep hosted Groq disabled until login and organization access are configured.
+2. In **Supabase → Authentication → URL Configuration**, set:
+   - **Site URL** (local): `http://127.0.0.1:5173` (or your deployed Vercel URL `https://<your-app>.vercel.app` when live).
+   - **Redirect URLs** (add all addresses you use):
+     - `http://127.0.0.1:5173/**`
+     - `http://localhost:5173/**`
+     - `http://127.0.0.1:3001/**`
+     - `https://<your-app>.vercel.app/**` (for Vercel)
+3. Add authorized users in Supabase Auth (or let users sign up and verify their email). Creating an account does **not** grant contract access; assign their organization and role in `public.organization_memberships` via the SQL Editor or a trusted admin process:
+   ```sql
+   insert into public.organization_memberships (organization_id, user_id, role)
+   values ('<ORG_UUID>', '<AUTH_USER_UUID>', 'paralegal');
+   ```
+   Valid `role` values: `'paralegal'`, `'contract_manager'`, `'contracts_counsel'`, `'in_house_counsel'`. Do not let users assign themselves roles.
+4. Create a `.env.local` file based on `.env.example` with `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` (and `SUPABASE_URL`, `SUPABASE_ANON_KEY` for local server API testing). The anon/publishable key is expected in a browser; never put a service-role key or `GROQ_API_KEY` in a `VITE_` variable.
+5. For a Vercel deployment with sign-in and local clause matching, add these **Production** environment variables before building:
+   - Required in the browser: `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` (the publishable/anon key), `VITE_ENABLE_CLOUD_AI=false`.
+   - The Supabase URL and publishable/anon key are safe for browser use when the database is protected by the supplied RLS policies. Never use a Supabase service-role key here.
+   - The production app blocks access if the Supabase browser settings are missing; it will not fall back to the local demo-role picker.
+   - With cloud AI disabled, no Groq key or server-only Supabase variables are needed. If cloud AI is enabled later, set server-only `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `GROQ_API_KEY`, and `ENABLE_CLOUD_AI=true`; set `VITE_ENABLE_CLOUD_AI=true` for the client. Never prefix these server secrets with `VITE_`.
 
 The migration uses a private Storage bucket. Saving findings stores source excerpts and review notes; that information can itself be confidential. Saving the original contract is a separate opt-in action. Use fictional data until your professor or organization approves how this prototype should handle real contracts.
 
@@ -54,7 +70,7 @@ The migration uses a private Storage bucket. Saving findings stores source excer
 
 ## Vercel deployment
 
-`vercel.json` builds the Vite app to `dist`; `api/extract.js` is the serverless Groq endpoint. Deploy only after configuring Supabase and validating authentication, membership, row-level security, private storage, and the server-only Groq secret. Do not use the local role preview as a security mechanism.
+`vercel.json` builds the Vite app to `dist`; `api/extract.js` is the serverless Groq endpoint. Configure the Supabase environment variables above and Supabase **Site URL**/**Redirect URLs** for the final Vercel domain before testing invitation, verification, and password-reset emails. Keep hosted AI disabled until authentication, membership, row-level security, and private storage have been verified. Do not use the local role preview as a security mechanism.
 
 ## Deliverables and safeguards
 

@@ -5,6 +5,15 @@ import './styles.css';
 import { DEFAULT_PLAYBOOK, SAMPLE_CONTRACT_NAME, SAMPLE_CONTRACT_PAGES } from './sampleData.js';
 import { parseContractFile } from './parser.js';
 import { analyzeContractLocally, mergeVerifiedCloudEvidence, validateCloudEvidence } from './analyzer.js';
+import {
+  ROLE_CODES,
+  ROLE_NAMES,
+  canRolePerformAction,
+  formatAuthError,
+  getAppRedirectUrl,
+  loadUserMemberships,
+  parseAuthCallback
+} from './authHelpers.js';
 
 const roles = ['Paralegal', 'Contract manager', 'Contracts counsel', 'In-house counsel'];
 const roleInfo = {
@@ -19,8 +28,8 @@ const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
 const supabaseKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
 const supabase = supabaseUrl && supabaseKey ? createClient(supabaseUrl, supabaseKey) : null;
 const cloudEnabled = import.meta.env.DEV || (import.meta.env.VITE_ENABLE_CLOUD_AI === 'true' && Boolean(supabase));
-const roleCodes = { Paralegal: 'paralegal', 'Contract manager': 'contract_manager', 'Contracts counsel': 'contracts_counsel', 'In-house counsel': 'in_house_counsel' };
-const roleNames = Object.fromEntries(Object.entries(roleCodes).map(([name, code]) => [code, name]));
+const roleCodes = ROLE_CODES;
+const roleNames = ROLE_NAMES;
 
 function AccessGate({ title, message, children }) {
   return <main className="auth-page"><section className="auth-card"><span className="brand-mark">C</span><h1>{title}</h1><p>{message}</p>{children}</section></main>;
@@ -39,8 +48,14 @@ function App() {
   const [activeOrgId, setActiveOrgId] = useState('');
   const [teamReviews, setTeamReviews] = useState([]);
   const [authLoading, setAuthLoading] = useState(Boolean(supabase));
+  const [membershipLoading, setMembershipLoading] = useState(Boolean(supabase));
+  const [membershipCheckedUserId, setMembershipCheckedUserId] = useState('');
+  const [membershipError, setMembershipError] = useState('');
   const [authBusy, setAuthBusy] = useState(false);
-  const [authError, setAuthError] = useState('');
+  const [needsEmailVerification, setNeedsEmailVerification] = useState(false);
+  const [authNotice, setAuthNotice] = useState('');
+  const [authError, setAuthError] = useState(() => parseAuthCallback(window.location.search, window.location.hash).initialAuthError);
+  const [authMode, setAuthMode] = useState(() => parseAuthCallback(window.location.search, window.location.hash).initialMode);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [savedReviewId, setSavedReviewId] = useState('');
@@ -73,24 +88,164 @@ function App() {
 
   React.useEffect(() => {
     if (!supabase) return;
-    supabase.auth.getSession().then(({ data }) => { setSession(data.session); setUser(data.session?.user || null); setAuthLoading(false); });
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, nextSession) => { setSession(nextSession); setUser(nextSession?.user || null); });
+    supabase.auth.getSession().then(({ data, error: err }) => {
+      if (err) {
+        const formatted = formatAuthError(err, 'session');
+        setAuthError(formatted.message);
+      }
+      const initialUser = data?.session?.user || null;
+      setSession(data?.session || null);
+      setUser(initialUser);
+      if (initialUser) setMembershipLoading(true);
+      setAuthLoading(false);
+    }).catch((err) => {
+      setAuthError(formatAuthError(err, 'session').message);
+      setAuthLoading(false);
+    });
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, nextSession) => {
+      const nextUser = nextSession?.user || null;
+      setSession(nextSession);
+      setUser(nextUser);
+      if (event === 'PASSWORD_RECOVERY') {
+        setAuthMode('set-password');
+        setAuthError('');
+        setAuthNotice('');
+      } else if (event === 'SIGNED_OUT') {
+        setMemberships([]);
+        setActiveOrgId('');
+        setMembershipCheckedUserId('');
+        setMembershipError('');
+        setTeamReviews([]);
+        setSavedReviewId('');
+        setSavedSourcePath('');
+        setSourceLink('');
+        setAuthMode('sign-in');
+      } else if (nextUser) {
+        setMembershipLoading(true);
+      }
+    });
     return () => subscription.unsubscribe();
   }, []);
 
+  async function loadMemberships(targetUser = user) {
+    if (!supabase || !targetUser) {
+      setMemberships([]);
+      setMembershipCheckedUserId('');
+      setMembershipError('');
+      setMembershipLoading(false);
+      return;
+    }
+    setMembershipLoading(true);
+    setMembershipError('');
+    const { memberships: loaded, error: errMsg } = await loadUserMemberships(supabase, targetUser.id);
+    setMemberships(loaded);
+    setMembershipCheckedUserId(targetUser.id);
+    if (errMsg) {
+      setMembershipError(errMsg);
+    } else if (loaded[0]) {
+      setActiveOrgId(loaded[0].organization_id);
+      setRole(roleNames[loaded[0].role] || roles[0]);
+    }
+    setMembershipLoading(false);
+  }
+
   React.useEffect(() => {
-    if (!supabase || !user) { setMemberships([]); return; }
-    supabase.from('organization_memberships').select('organization_id,role,organizations(name)').eq('user_id', user.id)
-      .then(({ data, error: err }) => { if (err) setAuthError('Could not load your organization access. Check the Supabase setup.'); else { setMemberships(data || []); if (data?.[0]) { setActiveOrgId(data[0].organization_id); if (data[0].role) setRole(roleNames[data[0].role] || roles[0]); } } });
-  }, [user]);
+    if (!supabase) return;
+    if (!user) {
+      setMemberships([]);
+      setMembershipCheckedUserId('');
+      setMembershipError('');
+      setMembershipLoading(false);
+      return;
+    }
+    loadMemberships(user);
+  }, [user?.id]);
 
   React.useEffect(() => { refreshTeamReviews(); }, [organizationId]);
 
   async function signIn(event) {
-    event.preventDefault(); setAuthBusy(true); setAuthError('');
-    const { error: err } = await supabase.auth.signInWithPassword({ email, password });
-    if (err) setAuthError('Sign-in failed. Check your email and password or ask your organization admin for an invite.');
-    setAuthBusy(false);
+    event.preventDefault(); setAuthBusy(true); setAuthError(''); setAuthNotice(''); setNeedsEmailVerification(false);
+    try {
+      const { error: err } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
+      if (err) {
+        const formatted = formatAuthError(err, 'sign-in');
+        setAuthError(formatted.message);
+        setNeedsEmailVerification(formatted.needsEmailVerification);
+      }
+    } catch (err) {
+      setAuthError(formatAuthError(err, 'sign-in').message);
+    } finally { setAuthBusy(false); }
+  }
+
+  async function resendVerification() {
+    if (!email.trim()) { setAuthError('Enter your email first to resend the verification link.'); return; }
+    setAuthBusy(true); setAuthError(''); setAuthNotice('');
+    try {
+      const { error: err } = await supabase.auth.resend({
+        type: 'signup',
+        email: email.trim(),
+        options: { emailRedirectTo: getAppRedirectUrl(window.location.origin, window.location.pathname) }
+      });
+      if (err) setAuthError(formatAuthError(err, 'sign-up').message);
+      else {
+        setNeedsEmailVerification(false);
+        setAuthNotice('A new verification email was sent. Open the newest link in your inbox before signing in.');
+      }
+    } catch (err) {
+      setAuthError(formatAuthError(err, 'sign-up').message);
+    } finally { setAuthBusy(false); }
+  }
+
+  async function signUp(event) {
+    event.preventDefault(); setAuthBusy(true); setAuthError(''); setAuthNotice(''); setNeedsEmailVerification(false);
+    try {
+      const { data, error: err } = await supabase.auth.signUp({
+        email: email.trim(), password,
+        options: { emailRedirectTo: getAppRedirectUrl(window.location.origin, window.location.pathname) }
+      });
+      if (err) {
+        setAuthError(formatAuthError(err, 'sign-up').message);
+      } else if (data?.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+        setAuthError('An account with this email already exists. Sign in or use “Forgot password?” to reset your password.');
+      } else if (data?.session) {
+        setAuthMode('sign-in');
+      } else {
+        setAuthMode('signup-sent');
+      }
+    } catch (err) {
+      setAuthError(formatAuthError(err, 'sign-up').message);
+    } finally { setAuthBusy(false); }
+  }
+
+  async function sendPasswordReset() {
+    if (!email.trim()) { setAuthError('Enter your organization email first, then choose “Forgot password?”.'); return; }
+    setAuthBusy(true); setAuthError(''); setAuthNotice(''); setNeedsEmailVerification(false);
+    try {
+      const { error: err } = await supabase.auth.resetPasswordForEmail(email.trim(), {
+        redirectTo: getAppRedirectUrl(window.location.origin, window.location.pathname)
+      });
+      if (err) setAuthError(formatAuthError(err, 'reset').message);
+      else { setAuthMode('reset-sent'); setAuthError(''); }
+    } catch (err) {
+      setAuthError(formatAuthError(err, 'reset').message);
+    } finally { setAuthBusy(false); }
+  }
+
+  async function saveNewPassword(event) {
+    event.preventDefault(); setAuthBusy(true); setAuthError(''); setAuthNotice('');
+    try {
+      const { error: err } = await supabase.auth.updateUser({ password });
+      if (err) setAuthError(formatAuthError(err, 'set-password').message);
+      else {
+        window.history.replaceState({}, document.title, window.location.pathname);
+        setAuthMode('sign-in');
+        setPassword('');
+        setAuthNotice('Password saved.');
+        if (user) await loadMemberships(user);
+      }
+    } catch (err) {
+      setAuthError(formatAuthError(err, 'set-password').message);
+    } finally { setAuthBusy(false); }
   }
 
   async function loadContract(file) {
@@ -160,6 +315,10 @@ function App() {
     if (!active) return;
     if (supabase && !savedReviewId) { setPersistenceMessage('Save the review to your organization before handing it off.'); return; }
     const currentRole = effectiveRole;
+    if (!canRolePerformAction(roleCodes[currentRole], action)) {
+      setPersistenceMessage('Your organization role does not have permission for this step.');
+      return;
+    }
     const map = {
       'Flagged for lawyer review': ['flagged','Contracts counsel',null],
       'Assigned to contracts counsel': ['business_review','Contracts counsel',null],
@@ -171,11 +330,15 @@ function App() {
     const [status, assignedRole, finalDecision] = map[action] || ['pending',null,null];
     let savedNote = queue[active.clauseId]?.note || '';
     if (supabase) {
-      const { data: finding } = await supabase.from('clause_findings').select('id').eq('review_id', savedReviewId).eq('clause_id', active.clauseId).single();
+      const { data: finding, error: findingError } = await supabase.from('clause_findings').select('id').eq('review_id', savedReviewId).eq('clause_id', active.clauseId).single();
+      if (findingError || !finding?.id) {
+        setPersistenceMessage('Could not locate this saved finding in your organization. Try refreshing.');
+        return;
+      }
       const update = { workflow_status: status, reviewer_note: savedNote, updated_by: user.id, updated_at: new Date().toISOString() };
       if (assignedRole) update.assigned_role = roleCodes[assignedRole];
       if (finalDecision) update.final_legal_decision = finalDecision;
-      const { error: saveError } = await supabase.from('clause_findings').update(update).eq('id', finding?.id);
+      const { error: saveError } = await supabase.from('clause_findings').update(update).eq('id', finding.id);
       if (saveError) { setPersistenceMessage('The action was not saved. Your role may not have permission for this step.'); return; }
       await refreshTeamReviews();
     }
@@ -196,9 +359,16 @@ function App() {
     setPlaybook(prev => prev.map(item => item.id === id ? { ...item, [field]: field === 'enabled' ? value : field === 'expectedSummary' ? value : value.split(',').map(part => part.trim()).filter(Boolean) } : item));
   }
 
+  if (import.meta.env.PROD && !supabase) return <AccessGate title="Workspace setup required" message="This deployment is missing its Supabase sign-in settings. Contract access is disabled until the workspace administrator configures them."/>;
   if (supabase && authLoading) return <AccessGate title="Loading your workspace" message="Checking your organization access…"/>;
-  if (supabase && !user) return <AccessGate title="Sign in to your workspace" message="Use your organization account. Access is provided by invitation; new accounts cannot choose their own role."><form className="auth-form" onSubmit={signIn}><label>Email<input type="email" required autoComplete="username" value={email} onChange={e => setEmail(e.target.value)}/></label><label>Password<input type="password" required autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)}/></label>{authError && <div className="alert error">{authError}</div>}<button className="primary" disabled={authBusy}>{authBusy ? 'Signing in…' : 'Sign in'}</button></form></AccessGate>;
-  if (supabase && user && !membership) return <AccessGate title="No organization access yet" message="Your account is signed in, but no organization role has been assigned. Ask your organization administrator to add you."><p className="auth-email">{user.email}</p><button className="text-button" onClick={() => supabase.auth.signOut()}>Sign out</button>{authError && <div className="alert error">{authError}</div>}</AccessGate>;
+  if (supabase && authMode === 'signup-sent') return <AccessGate title="Check your email" message="Open the verification link in the newest email to finish creating your account. After verification, an organization administrator must assign your role before you can access contracts."><p className="auth-email">{email.trim()}</p><button className="text-button" onClick={() => { setAuthMode('sign-in'); setPassword(''); setAuthError(''); }}>Back to sign in</button></AccessGate>;
+  if (supabase && authMode === 'set-password' && !user) return <AccessGate title="This link has expired" message="Open the newest invitation or password reset email on this device. You can also request a fresh password reset below."><form className="auth-form" onSubmit={event => { event.preventDefault(); sendPasswordReset(); }}><label>Organization email<input type="email" required autoComplete="email" value={email} onChange={e => setEmail(e.target.value)}/></label>{authError && <div className="alert error">{authError}</div>}<button className="primary" disabled={authBusy}>{authBusy ? 'Sending…' : 'Send a new password link'}</button><button type="button" className="text-button" onClick={() => { setAuthMode('sign-in'); setAuthError(''); setAuthNotice(''); }}>Back to sign in</button></form></AccessGate>;
+  if (supabase && authMode === 'reset-sent') return <AccessGate title="Check your email" message={`If ${email.trim()} has an account, Supabase will send a password reset link. Open the latest email on this device to continue.`}><button className="text-button" onClick={() => { setAuthMode('sign-in'); setAuthError(''); }}>Back to sign in</button></AccessGate>;
+  if (supabase && authMode === 'set-password') return <AccessGate title="Set your password" message="Choose a password for your organization account. The link must be recent and opened on this device."><form className="auth-form" onSubmit={saveNewPassword}><label>New password<input type="password" required minLength={8} autoComplete="new-password" value={password} onChange={e => setPassword(e.target.value)}/></label>{authError && <div className="alert error">{authError}</div>}<button className="primary" disabled={authBusy}>{authBusy ? 'Saving…' : 'Save password'}</button></form></AccessGate>;
+  if (supabase && authMode === 'sign-up' && !user) return <AccessGate title="Create your account" message="Use your organization email. Creating an account does not grant contract access; an administrator assigns your role."><form className="auth-form" onSubmit={signUp}><label>Email<input type="email" required autoComplete="email" value={email} onChange={e => setEmail(e.target.value)}/></label><label>Password<input type="password" required minLength={8} autoComplete="new-password" value={password} onChange={e => setPassword(e.target.value)}/></label>{authError && <div className="alert error">{authError}</div>}<button className="primary" disabled={authBusy}>{authBusy ? 'Creating account…' : 'Create account'}</button><button type="button" className="text-button" onClick={() => { setAuthMode('sign-in'); setAuthError(''); setAuthNotice(''); }}>Back to sign in</button></form></AccessGate>;
+  if (supabase && !user) return <AccessGate title="Sign in to your workspace" message="Sign in with your organization email. Your role and contract access are assigned by an administrator."><form className="auth-form" onSubmit={signIn}><label>Email<input type="email" required autoComplete="username" value={email} onChange={e => setEmail(e.target.value)}/></label><label>Password<input type="password" required autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)}/></label>{authNotice && <div className="alert success">{authNotice}</div>}{authError && <div className="alert error">{authError}</div>}{needsEmailVerification && <button type="button" className="text-button" disabled={authBusy} onClick={resendVerification}>Resend verification email</button>}<button className="primary" disabled={authBusy}>{authBusy ? 'Signing in…' : 'Sign in'}</button><button type="button" className="text-button" disabled={authBusy} onClick={sendPasswordReset}>Forgot password?</button><button type="button" className="text-button" disabled={authBusy} onClick={() => { setAuthMode('sign-up'); setAuthError(''); setAuthNotice(''); setNeedsEmailVerification(false); }}>Create an account</button></form></AccessGate>;
+  if (supabase && user && (membershipLoading || membershipCheckedUserId !== user.id)) return <AccessGate title="Checking organization access" message="Looking up your assigned role…"/>;
+  if (supabase && user && !membership) return <AccessGate title={membershipError ? 'Could not check organization access' : 'No organization access yet'} message={membershipError ? 'The organization membership query failed. Fix the error below or try again.' : 'Your account is signed in, but no organization role is assigned yet. Ask your organization administrator to assign your role before accessing contracts.'}><p className="auth-email">{user.email} <small>({user.id})</small></p>{membershipError && <div className="alert error">{membershipError}</div>}<button className="primary" onClick={() => loadMemberships(user)}>Check access again</button><button className="text-button" onClick={() => supabase.auth.signOut()}>Sign out</button></AccessGate>;
 
   return <div className="shell">
     <header className="appbar">
