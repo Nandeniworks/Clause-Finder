@@ -507,7 +507,7 @@ function App() {
     if (supabase) {
       const { data: finding, error: findingError } = await supabase.from('clause_findings').select('id').eq('review_id', savedReviewId).eq('clause_id', active.clauseId).single();
       if (findingError || !finding?.id) {
-        setPersistenceMessage('Could not locate this saved finding in your organization. Try refreshing.');
+        setPersistenceError('Could not locate this saved finding in your organization. Try refreshing.');
         return;
       }
       const update = { workflow_status: status, reviewer_note: savedNote, updated_by: user.id, updated_at: new Date().toISOString() };
@@ -527,7 +527,34 @@ function App() {
         update.approved_wording = approvedWording;
         update.followup_request = followupRequest;
       }
-      const { error: saveError } = await supabase.from('clause_findings').update(update).eq('id', finding.id);
+      let { error: saveError } = await supabase.from('clause_findings').update(update).eq('id', finding.id);
+      if (saveError && /schema cache|column/i.test(saveError.message || '')) {
+        // Fallback for databases where migration 003 has not been applied yet (002-compatible columns)
+        const noteExtras = [
+          savedNote,
+          recommendation ? `Recommendation: ${COUNSEL_RECOMMENDATIONS[recommendation] || recommendation}` : '',
+          counselExplanation ? `Explanation: ${counselExplanation}` : '',
+          approvedWording ? `Approved wording: ${approvedWording}` : '',
+          followupRequest ? `Follow-up: ${followupRequest}` : ''
+        ].filter(Boolean).join('\n');
+        const fallbackUpdate = {
+          workflow_status: status,
+          reviewer_note: noteExtras,
+          updated_by: user.id,
+          updated_at: new Date().toISOString()
+        };
+        if (assignedRoleCode) fallbackUpdate.assigned_role = assignedRoleCode;
+        if (can(effectiveRoleCode, 'editCounselFields')) {
+          if (riskLevel) fallbackUpdate.risk_level = riskLevel;
+          fallbackUpdate.proposed_language = proposedLanguage;
+        }
+        if (finalDecision) {
+          fallbackUpdate.final_legal_decision = finalDecision === 'needs_more_review' ? 'changes_required' : finalDecision;
+          fallbackUpdate.final_decision_note = finalDecisionNote;
+        }
+        const retry = await supabase.from('clause_findings').update(fallbackUpdate).eq('id', finding.id);
+        saveError = retry.error;
+      }
       if (saveError) { setPersistenceError(`The action was not saved (${saveError.message}).`); return; }
       await refreshTeamReviews();
     } else {
