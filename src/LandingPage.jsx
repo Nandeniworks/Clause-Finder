@@ -1,11 +1,10 @@
 import React from 'react';
 
 const PREVIEW_FINDINGS = [
-  { name: 'Limitation of Liability', page: 'Page 2 · §6', status: 'Differs from sample', tone: 'caution' },
-  { name: 'Indemnification', page: 'Page 2 · §5', status: 'Matches sample', tone: 'good' },
-  { name: 'Confidentiality', page: 'Page 1 · §3', status: 'Matches sample', tone: 'good' },
-  { name: 'Data Protection', page: 'Page 3 · §8', status: 'Differs from sample', tone: 'caution' },
-  { name: 'Termination', page: 'Page 3 · §7', status: 'Matches sample', tone: 'good' }
+  { name: 'Limitation of Liability', page: 'Page 2', status: 'Differs from playbook', tone: 'caution' },
+  { name: 'Indemnification', page: 'Page 2', status: 'Matches playbook', tone: 'good' },
+  { name: 'Confidentiality', page: 'Page 1', status: 'Matches playbook', tone: 'good' },
+  { name: 'Data Protection', page: 'No excerpt', status: 'Needs review', tone: 'missing' }
 ];
 
 const TEAM_ROLES = [
@@ -59,64 +58,41 @@ const TEAM_ROLES = [
 export default function LandingPage({ onReviewContract, onSignIn, isSignedIn }) {
   return (
     <div className="review-room">
-      <header className="rr-header">
-        <a className="rr-brand" href="#top">
-          <span className="brand-mark">C</span>
-          <span className="rr-brand-name">Clause Finder</span>
-        </a>
-        <nav className="rr-nav" aria-label="Landing navigation">
-          <a href="#how-it-works">How it works</a>
-          <a href="#team-roles">Team roles</a>
-          <button type="button" className="rr-signin-btn" onClick={isSignedIn ? onReviewContract : onSignIn}>
-            {isSignedIn ? 'Open workspace' : 'Sign in'}
-          </button>
-        </nav>
-      </header>
+      <div className="rr-top-backdrop">
+        <header className="rr-header">
+          <a className="rr-brand" href="#top">
+            <span className="brand-mark">C</span>
+            <span className="rr-brand-name">Clause Finder</span>
+          </a>
+          <nav className="rr-nav" aria-label="Landing navigation">
+            <a href="#how-it-works">How it works</a>
+            <a href="#team-roles">Team roles</a>
+            <button type="button" className="rr-signin-btn" onClick={isSignedIn ? onReviewContract : onSignIn}>
+              {isSignedIn ? 'Open workspace' : 'Sign in'}
+            </button>
+          </nav>
+        </header>
 
-      <main id="top" className="rr-main">
         <div className="rr-hero-wrap">
-          {/* Faint oversized Lady Justice & circular seal engraving watermark */}
+          {/* Faint concentric seal behind preview card + Lady Justice engraving on far right */}
           <svg
-            className="rr-justice-watermark"
-            viewBox="0 0 560 520"
+            className="rr-seal-watermark"
+            viewBox="0 0 420 420"
             fill="none"
             xmlns="http://www.w3.org/2000/svg"
             aria-hidden="true"
           >
-            {/* Concentric seal rings */}
-            <circle cx="235" cy="210" r="196" stroke="currentColor" strokeWidth="0.9" strokeDasharray="3 5" />
-            <circle cx="235" cy="210" r="176" stroke="currentColor" strokeWidth="1.1" />
-            <circle cx="235" cy="210" r="144" stroke="currentColor" strokeWidth="0.7" />
-            {/* Lady Justice classical line-art on right */}
-            <g transform="translate(275, 42)" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round">
-              {/* Crown / head & blindfold */}
-              <circle cx="118" cy="44" r="17" strokeWidth="1.4" />
-              <path d="M101 42 Q118 47 135 42" strokeWidth="1.6" />
-              <path d="M104 33 Q118 23 132 33" strokeWidth="1.2" />
-              {/* Draped robes & torso */}
-              <path d="M98 70 Q118 62 138 70 L150 185 Q118 195 86 185 Z" strokeWidth="1.3" />
-              <path d="M100 105 Q122 115 144 102" strokeWidth="1" />
-              <path d="M92 145 Q120 156 148 142" strokeWidth="1" />
-              <path d="M86 185 L74 375 Q118 386 164 375 L150 185" strokeWidth="1.3" />
-              <path d="M108 188 L100 375 M128 188 L136 375" strokeWidth="0.9" />
-              {/* Left arm raised holding scales */}
-              <path d="M138 76 L194 42" strokeWidth="1.4" />
-              <line x1="158" y1="64" x2="246" y2="64" strokeWidth="1.4" />
-              <circle cx="194" cy="42" r="4" strokeWidth="1.2" />
-              {/* Left scale pan */}
-              <line x1="158" y1="64" x2="140" y2="122" strokeWidth="1" />
-              <line x1="158" y1="64" x2="176" y2="122" strokeWidth="1" />
-              <path d="M134 122 Q158 142 182 122 Z" strokeWidth="1.3" />
-              {/* Right scale pan */}
-              <line x1="246" y1="64" x2="228" y2="122" strokeWidth="1" />
-              <line x1="246" y1="64" x2="264" y2="122" strokeWidth="1" />
-              <path d="M222 122 Q246 142 270 122 Z" strokeWidth="1.3" />
-              {/* Right arm resting with sword */}
-              <path d="M98 76 L62 152 L74 196" strokeWidth="1.3" />
-              <line x1="74" y1="168" x2="74" y2="352" strokeWidth="1.4" />
-              <line x1="58" y1="196" x2="90" y2="196" strokeWidth="1.4" />
-            </g>
+            <circle cx="210" cy="210" r="196" stroke="currentColor" strokeWidth="1" strokeDasharray="3 5" />
+            <circle cx="210" cy="210" r="176" stroke="currentColor" strokeWidth="1.2" />
+            <circle cx="210" cy="210" r="144" stroke="currentColor" strokeWidth="0.8" />
+            <circle cx="210" cy="210" r="112" stroke="currentColor" strokeWidth="0.6" strokeDasharray="2 4" />
           </svg>
+          <img
+            className="rr-justice-watermark"
+            src="/justice-engraving.jpg"
+            alt=""
+            aria-hidden="true"
+          />
 
           <section className="rr-hero">
             <div className="rr-hero-copy">
@@ -144,8 +120,8 @@ export default function LandingPage({ onReviewContract, onSignIn, isSignedIn }) 
 
             <div className="rr-preview" aria-label="Clause Finder workspace preview">
               <div className="rr-preview-bar">
-                <span>Sample Services Agreement (Demo Only)</span>
-                <span className="rr-preview-tag">Sample — for demonstration only</span>
+                <span>Master Services Agreement (Sample)</span>
+                <span className="rr-preview-tag">Local review · Original untouched</span>
               </div>
               <div className="rr-preview-grid">
                 <div className="rr-preview-doc">
@@ -171,11 +147,16 @@ export default function LandingPage({ onReviewContract, onSignIn, isSignedIn }) 
                       </li>
                     ))}
                   </ul>
-                  <div className="rr-preview-decision">
-                    <span className="rr-decision-label">EXAMPLE DECISION (DEMO ONLY)</span>
+                  <div className="rr-preview-decision" aria-label="Example in-house counsel decision for demonstration only">
+                    <span className="rr-decision-label">IN-HOUSE COUNSEL</span>
                     <div className="rr-decision-row">
-                      <span>Sample status</span>
-                      <span className="rr-decision-pill">Changes required</span>
+                      <span>Decision</span>
+                      <span className="rr-decision-pill">
+                        Changes required
+                        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" aria-hidden="true">
+                          <path d="M6 9l6 6 6-6" />
+                        </svg>
+                      </span>
                     </div>
                   </div>
                 </div>
@@ -183,6 +164,9 @@ export default function LandingPage({ onReviewContract, onSignIn, isSignedIn }) 
             </div>
           </section>
         </div>
+      </div>
+
+      <main id="top" className="rr-main">
 
         {/* Decorative divider with centered scales emblem */}
         <div className="rr-divider" aria-hidden="true">
@@ -223,7 +207,7 @@ export default function LandingPage({ onReviewContract, onSignIn, isSignedIn }) 
               </div>
               <div>
                 <h3>Review</h3>
-                <p>See key clauses, exact page quotes, and playbook differences with clear guidance.</p>
+                <p>See key clauses, findings, and risks with clear guidance.</p>
               </div>
             </article>
             <article className="rr-step-card">
@@ -235,7 +219,7 @@ export default function LandingPage({ onReviewContract, onSignIn, isSignedIn }) 
               </div>
               <div>
                 <h3>Decide</h3>
-                <p>Assign reviewers, record counsel recommendations, and log the final in-house decision.</p>
+                <p>Take action, assign reviews, and keep the deal moving.</p>
               </div>
             </article>
           </div>
@@ -248,25 +232,13 @@ export default function LandingPage({ onReviewContract, onSignIn, isSignedIn }) 
               {TEAM_ROLES.map((role) => (
                 <div className="rr-collab-item" key={role.title} title={role.desc}>
                   <span className="rr-collab-icon">{role.icon}</span>
-                  <span>
-                    <strong>{role.title}</strong>
-                    <small>{role.desc}</small>
-                  </span>
+                  <strong>{role.title}</strong>
                 </div>
               ))}
             </div>
           </div>
         </section>
       </main>
-
-      <footer className="rr-footer">
-        <p>
-          <strong>Review assistance only:</strong> Automated findings assist review; qualified people make all legal decisions.
-        </p>
-        <button type="button" className="rr-primary-btn" onClick={onReviewContract}>
-          Review a contract
-        </button>
-      </footer>
     </div>
   );
 }

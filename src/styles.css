@@ -59,7 +59,8 @@ body{font-size:16px;line-height:1.6}
 /* Concept B: The Review Room Landing Page */
 .review-room{min-height:100vh;background-color:#f6efe2;background-image:radial-gradient(ellipse 75% 55% at 72% 16%,rgba(218,184,126,0.24),transparent 66%),radial-gradient(ellipse 65% 48% at 15% 10%,rgba(255,252,246,0.9),transparent 70%),radial-gradient(ellipse 90% 40% at 50% 100%,rgba(216,198,168,0.25),transparent 70%),repeating-linear-gradient(0deg,rgba(140,109,59,0.025) 0 1px,transparent 1px 28px),linear-gradient(180deg,#f8f2e7 0%,#f3ebdc 55%,#f7f1e6 100%);color:#2b1e16}
 .review-room a:focus-visible,.review-room button:focus-visible{outline:2px solid #9a7b47;outline-offset:2px}
-.rr-header{max-width:1180px;margin:0 auto;padding:18px clamp(20px,5vw,48px);display:flex;align-items:center;justify-content:space-between;gap:16px;border-bottom:1px solid rgba(140,109,59,0.18)}
+.rr-top-backdrop{position:relative;overflow:hidden;background-color:#f6efe2;background-image:linear-gradient(180deg,rgba(246,239,226,0.34) 0%,rgba(246,239,226,0.02) 26%,rgba(246,239,226,0.14) 84%,#f6efe2 100%),radial-gradient(ellipse 46% 54% at 24% 46%,rgba(248,242,231,0.88) 0%,rgba(248,242,231,0.45) 62%,transparent 100%),url('/review-room-bg.jpg');background-size:cover;background-position:center bottom}
+.rr-header{position:relative;z-index:2;max-width:1240px;margin:0 auto;padding:18px clamp(20px,5vw,48px);display:flex;align-items:center;justify-content:space-between;gap:16px;border-bottom:1px solid rgba(140,109,59,0.16)}
 .rr-brand{display:flex;align-items:center;gap:10px;text-decoration:none;color:#2b1e16}
 .rr-brand-name{font-family:Georgia,"Iowan Old Style","Times New Roman",serif;font-size:21px;font-weight:700;letter-spacing:-.01em}
 .rr-nav{display:flex;align-items:center;gap:24px}
@@ -68,9 +69,10 @@ body{font-size:16px;line-height:1.6}
 .rr-signin-btn{border:1px solid #cfc1ac;background:#fffdf9;color:#2b1e16;padding:7px 16px;border-radius:8px;font-size:13.5px;font-weight:600;box-shadow:0 1px 2px rgba(43,30,22,0.05);transition:background .18s ease,border-color .18s ease}
 .rr-signin-btn:hover{background:#f3ede2;border-color:#9a7b47}
 .rr-main{position:relative}
-.rr-hero-wrap{position:relative;overflow:hidden;background-color:#f6efe2;background-image:linear-gradient(180deg,rgba(246,239,226,0.38) 0%,rgba(246,239,226,0.06) 24%,rgba(246,239,226,0.32) 82%,#f6efe2 100%),linear-gradient(90deg,rgba(246,239,226,0.88) 0%,rgba(246,239,226,0.62) 42%,rgba(246,239,226,0.14) 100%),url('/review-room-bg.jpg');background-size:cover;background-position:center bottom}
-.rr-justice-watermark{position:absolute;right:max(-30px,calc(50% - 625px));top:52%;transform:translateY(-50%);width:min(540px,46vw);height:auto;color:#5a4320;opacity:0.16;pointer-events:none;z-index:0}
-.rr-hero{position:relative;z-index:1;max-width:1180px;margin:0 auto;padding:52px clamp(20px,5vw,48px) 56px;display:grid;grid-template-columns:minmax(0,.88fr) minmax(0,1.12fr);gap:40px;align-items:center}
+.rr-hero-wrap{position:relative}
+.rr-seal-watermark{position:absolute;left:32%;top:-24px;width:320px;height:auto;color:#7a5f3b;opacity:0.28;pointer-events:none;z-index:0}
+.rr-justice-watermark{position:absolute;right:8px;top:48%;transform:translateY(-50%);width:245px;height:auto;mix-blend-mode:multiply;opacity:0.28;pointer-events:none;z-index:0;-webkit-mask-image:linear-gradient(180deg,black 0%,black 80%,transparent 100%);mask-image:linear-gradient(180deg,black 0%,black 80%,transparent 100%)}
+.rr-hero{position:relative;z-index:1;max-width:1240px;margin:0 auto;padding:34px clamp(20px,5vw,48px) 44px;display:grid;grid-template-columns:minmax(0,.84fr) minmax(0,1.16fr);gap:clamp(24px,3.5vw,44px);align-items:center}
 .rr-eyebrow{margin:0 0 12px;font-size:11.5px;letter-spacing:.14em;font-weight:700;color:#8c6d3b}
 .rr-hero-copy h1,.rr-section-head h2{font-family:Georgia,"Iowan Old Style","Times New Roman",serif;font-weight:500;color:#2b1e16;letter-spacing:-.015em;margin:0}
 .rr-hero-copy h1{font-size:clamp(36px,4.6vw,54px);line-height:1.08}
@@ -98,7 +100,7 @@ body{font-size:16px;line-height:1.6}
 .rr-preview-decision{margin-top:10px;padding:10px 12px;border:1px solid #dfd3c1;border-radius:8px;background:#fffdf9;display:grid;gap:5px}
 .rr-decision-label{font-size:10px;text-transform:uppercase;letter-spacing:.08em;font-weight:700;color:#8c6d3b}
 .rr-decision-row{display:flex;justify-content:space-between;align-items:center;font-size:12px;color:#4f4135}
-.rr-decision-pill{background:#f7efe1;border:1px solid #d7c7ad;color:#2b1e16;padding:3px 9px;border-radius:6px;font-weight:600;font-size:11.5px}
+.rr-decision-pill{display:inline-flex;align-items:center;gap:6px;background:#f7efe1;border:1px solid #d7c7ad;color:#2b1e16;padding:4px 10px;border-radius:6px;font-weight:600;font-size:11.5px}
 .rr-divider{max-width:1180px;margin:0 auto;padding:0 clamp(20px,5vw,48px);display:flex;align-items:center;gap:14px;color:#9a7b47}
 .rr-divider-line{flex:1;height:1px;background:rgba(140,109,59,0.28)}
 .rr-section{max-width:1180px;margin:0 auto;padding:32px clamp(20px,5vw,48px) 28px}
@@ -108,7 +110,7 @@ body{font-size:16px;line-height:1.6}
 .rr-step-icon{flex:0 0 36px;height:36px;display:grid;place-items:center;color:#7a5f3b;background:#f5efe4;border-radius:8px}
 .rr-step-card h3{margin:0 0 4px;font-size:16px;font-weight:700;color:#2b1e16}
 .rr-step-card p{margin:0;font-size:13.5px;line-height:1.55;color:#5c4e43}
-.rr-collab-wrap{max-width:1180px;margin:0 auto;padding:8px clamp(20px,5vw,48px) 24px}
+.rr-collab-wrap{max-width:1240px;margin:0 auto;padding:8px clamp(20px,5vw,48px) 44px}
 .rr-collab-strip{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:14px;background:rgba(255,253,249,0.82);border:1px solid #e2d7c5;border-radius:12px;padding:14px 20px}
 .rr-collab-title{font-size:11px;letter-spacing:.1em;font-weight:700;color:#695b4f;white-space:nowrap}
 .rr-collab-roles{display:grid;grid-template-columns:repeat(4,1fr);flex:1;gap:12px}
@@ -118,6 +120,12 @@ body{font-size:16px;line-height:1.6}
 .rr-collab-item small{display:block;font-size:11px;color:#695b4f;line-height:1.35}
 .rr-footer{max-width:1180px;margin:0 auto;padding:24px clamp(20px,5vw,48px) 48px;border-top:1px solid rgba(140,109,59,0.18);display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:18px}
 .rr-footer p{margin:0;max-width:680px;font-size:13px;color:#5c4e43;line-height:1.55}
+@media(min-width:1240px){
+  .rr-hero{padding-right:210px}
+}
+@media(max-width:1239px){
+  .rr-justice-watermark{width:170px;right:-10px;opacity:0.2}
+}
 @media(max-width:960px){
   .rr-hero,.rr-preview-grid,.rr-steps{grid-template-columns:1fr}
   .rr-justice-watermark{width:380px;top:90px;right:-40px;transform:none;opacity:0.08}
@@ -126,9 +134,20 @@ body{font-size:16px;line-height:1.6}
   .rr-collab-item{border-left:0;padding-left:0}
 }
 @media(max-width:620px){
-  .rr-nav a,.rr-justice-watermark{display:none}
+  .rr-nav a,.rr-justice-watermark,.rr-seal-watermark{display:none}
   .rr-collab-roles{grid-template-columns:1fr}
   .rr-hero{padding:34px 20px 40px}
+}
+.auth-page{position:relative;overflow:hidden;min-height:100vh;display:grid;place-items:center;padding:24px;background-color:#f6efe2;background-image:linear-gradient(180deg,rgba(246,239,226,0.42) 0%,rgba(246,239,226,0.22) 50%,rgba(246,239,226,0.48) 100%),url('/review-room-bg.jpg');background-size:cover;background-position:center bottom}
+.auth-seal-watermark{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:540px;height:auto;color:#7a5f3b;opacity:0.16;pointer-events:none;z-index:0}
+.auth-justice-watermark{position:absolute;right:max(12px,calc(50% - 540px));top:50%;transform:translateY(-50%);width:230px;height:auto;mix-blend-mode:multiply;opacity:0.18;pointer-events:none;z-index:0;-webkit-mask-image:linear-gradient(180deg,black 0%,black 80%,transparent 100%);mask-image:linear-gradient(180deg,black 0%,black 80%,transparent 100%)}
+.auth-card{position:relative;z-index:1;width:min(430px,100%);background:rgba(255,253,249,0.96);border:1px solid #dfd3c1;border-radius:16px;padding:30px 32px 24px;box-shadow:0 18px 44px rgba(43,30,22,0.09)}
+.auth-brand-row{display:flex;align-items:center;gap:10px;margin-bottom:16px}
+.auth-brand-name{font-family:Georgia,"Iowan Old Style","Times New Roman",serif;font-size:18px;font-weight:700;color:#2b1e16}
+.auth-card h1{font-family:Georgia,"Iowan Old Style","Times New Roman",serif;font-weight:500;color:#2b1e16;margin:0 0 6px}
+.auth-footer-note{margin-top:18px;padding-top:12px;border-top:1px solid #e8e0d2;font-size:12px;color:#7a6b5d;text-align:center}
+@media(max-width:760px){
+  .auth-justice-watermark,.auth-seal-watermark{display:none}
 }
 
 /* Consistent spacing and card alignment across workspace and landing page. */
@@ -150,27 +169,35 @@ body{font-size:16px;line-height:1.6}
 .role-panel{padding:20px 22px}
 .role-grid{gap:14px}
 
-.rr-header,.rr-hero,.rr-divider,.rr-section,.rr-collab-wrap,.rr-footer{max-width:1240px}
-.rr-header{padding-top:20px;padding-bottom:20px}
-.rr-hero{grid-template-columns:minmax(0,.92fr) minmax(0,1.08fr);gap:clamp(30px,4vw,56px);padding-top:60px;padding-bottom:64px}
+.rr-header,.rr-hero,.rr-divider,.rr-section,.rr-collab-wrap,.rr-footer{max-width:1180px}
+.rr-header{padding-top:15px;padding-bottom:15px}
+.rr-hero{grid-template-columns:minmax(0,.84fr) minmax(0,1.16fr);gap:clamp(24px,3.2vw,40px);padding-top:24px;padding-bottom:30px}
 .rr-hero-copy,.rr-preview{min-width:0}
-.rr-preview-grid{grid-template-columns:minmax(0,.96fr) minmax(0,1.04fr)}
-.rr-preview-doc,.rr-preview-findings{min-width:0;padding:18px}
-.rr-preview-bar{flex-wrap:wrap;padding:13px 18px}
-.rr-preview-findings li{align-items:flex-start;padding:10px 11px}
+.rr-preview-grid{grid-template-columns:minmax(0,.92fr) minmax(0,1.08fr)}
+.rr-preview-doc,.rr-preview-findings{min-width:0;padding:16px}
+.rr-preview-bar{flex-wrap:wrap;padding:12px 16px}
+.rr-preview-findings li{align-items:center;padding:8px 10px}
 .rr-preview-findings li>div{min-width:0}
-.rr-preview-findings strong{line-height:1.35}
-.rr-preview-findings .badge{max-width:48%;white-space:normal;text-align:center;line-height:1.3}
+.rr-preview-findings strong{line-height:1.3}
+.rr-preview-findings .badge{max-width:none;white-space:nowrap;text-align:center;line-height:1.2}
 .rr-decision-row{flex-wrap:wrap;gap:8px}
-.rr-section{padding-top:38px;padding-bottom:32px}
+.rr-section{padding-top:18px;padding-bottom:16px}
+.rr-section-head h2{margin-bottom:14px}
 .rr-steps{gap:16px}
-.rr-step-card{height:100%;padding:20px}
-.rr-collab-strip{gap:18px;padding:16px 20px}
+.rr-step-card{height:100%;padding:15px 18px}
+.rr-collab-wrap{padding:4px clamp(20px,5vw,48px) 28px}
+.rr-collab-strip{gap:18px;padding:13px 20px}
 .rr-collab-roles{grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
 .rr-collab-item{min-width:0;padding-left:14px}
-.rr-collab-item strong{line-height:1.35}
+.rr-collab-item strong{line-height:1.35;white-space:nowrap}
 .rr-footer{padding-top:26px}
 
+@media(min-width:1240px){
+  .rr-hero{padding-right:210px}
+}
+@media(max-width:1239px){
+  .rr-justice-watermark{width:170px;right:-10px;opacity:0.2}
+}
 @media(max-width:960px){
   .rr-hero{grid-template-columns:1fr;gap:32px;padding-top:42px;padding-bottom:46px}
   .rr-preview-grid{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}

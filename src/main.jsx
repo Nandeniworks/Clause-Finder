@@ -41,7 +41,26 @@ const roleCodes = ROLE_CODES;
 const roleNames = ROLE_NAMES;
 
 function AccessGate({ title, message, children }) {
-  return <main className="auth-page"><section className="auth-card"><span className="brand-mark">C</span><h1>{title}</h1><p>{message}</p>{children}</section></main>;
+  return (
+    <main className="auth-page">
+      <svg className="auth-seal-watermark" viewBox="0 0 420 420" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <circle cx="210" cy="210" r="196" stroke="currentColor" strokeWidth="1" strokeDasharray="3 5" />
+        <circle cx="210" cy="210" r="176" stroke="currentColor" strokeWidth="1.2" />
+        <circle cx="210" cy="210" r="144" stroke="currentColor" strokeWidth="0.8" />
+      </svg>
+      <img className="auth-justice-watermark" src="/justice-engraving.jpg" alt="" aria-hidden="true" />
+      <section className="auth-card">
+        <div className="auth-brand-row">
+          <span className="brand-mark">C</span>
+          <span className="auth-brand-name">Clause Finder</span>
+        </div>
+        <h1>{title}</h1>
+        <p>{message}</p>
+        {children}
+        <div className="auth-footer-note">Private by default · Role access is administrator-assigned</div>
+      </section>
+    </main>
+  );
 }
 
 function App() {
@@ -81,6 +100,7 @@ function App() {
   const [savedSourcePath, setSavedSourcePath] = useState('');
   const [sourceLink, setSourceLink] = useState('');
   const [persistenceMessage, setPersistenceMessage] = useState('');
+  const [persistenceError, setPersistenceError] = useState('');
   const [queue, setQueue] = useState({});
   const [decisionHistory, setDecisionHistory] = useState([]);
   const [auditLogs, setAuditLogs] = useState([]);
@@ -446,10 +466,19 @@ function App() {
 
   async function queueAction(action) {
     if (!active) return;
-    if (supabase && !savedReviewId) { setPersistenceMessage('Save the review to your organization before handing it off.'); return; }
+    setPersistenceMessage('');
+    setPersistenceError('');
+    if (supabase && !savedReviewId) {
+      setPersistenceError(
+        can(effectiveRoleCode, 'uploadContract')
+          ? 'Click “Save to organization” above first so your team can see and work on this contract.'
+          : 'This contract is not saved to your organization yet. Open a shared contract from Review queue.'
+      );
+      return;
+    }
     const currentRole = effectiveRole;
     if (!canRolePerformAction(roleCodes[currentRole], action)) {
-      setPersistenceMessage('Your organization role does not have permission for this step.');
+      setPersistenceError('Your organization role does not have permission for this step.');
       return;
     }
     const itemState = queue[active.clauseId] || {};
@@ -499,7 +528,7 @@ function App() {
         update.followup_request = followupRequest;
       }
       const { error: saveError } = await supabase.from('clause_findings').update(update).eq('id', finding.id);
-      if (saveError) { setPersistenceMessage(`The action was not saved (${saveError.message}).`); return; }
+      if (saveError) { setPersistenceError(`The action was not saved (${saveError.message}).`); return; }
       await refreshTeamReviews();
     } else {
       if (finalDecision) {
@@ -591,6 +620,8 @@ function App() {
       supportingDocsInput: Array.isArray(review.supporting_docs) ? review.supporting_docs.join(', ') : ''
     });
     hydrateQueueFromFindings(review.clause_findings || []);
+    setPersistenceMessage('');
+    setPersistenceError('');
     setView('review');
   }
 
@@ -739,7 +770,7 @@ function App() {
         <section className="split-view">
           <div className="findings card"><div className="findings-top"><div><h3>Clause findings</h3><span>{results.length} items from your playbook</span></div><button className="icon-button" aria-label="Refresh analysis" title="Check again" onClick={() => analyze()}>↻</button></div>
             <div className="summary-pills"><span className="pill good">{counts.Found || 0} matches</span><span className="pill caution">{counts.Deviation || 0} differ</span><span className="pill missing">{counts.Missing || 0} not located</span><span className="pill review">{counts['Needs review'] || 0} review</span></div>
-            <div className="finding-list">{results.map(item => <button key={item.clauseId} className={`finding ${item.clauseId === (active?.clauseId) ? 'selected' : ''}`} onClick={() => setSelected(item.clauseId)}><span className="finding-status" data-tone={badge[item.status]}></span><span className="finding-copy"><strong>{item.clauseName}</strong><small>{item.evidence.length ? `Page ${item.evidence.map(e => e.page).join(', ')}` : 'No source excerpt located'}</small></span><span className={`badge ${badge[item.status]}`}>{labels[item.status]}</span><span className="chevron">›</span></button>)}</div>
+            <div className="finding-list">{results.map(item => <button key={item.clauseId} className={`finding ${item.clauseId === (active?.clauseId) ? 'selected' : ''}`} onClick={() => { setSelected(item.clauseId); setPersistenceMessage(''); setPersistenceError(''); }}><span className="finding-status" data-tone={badge[item.status]}></span><span className="finding-copy"><strong>{item.clauseName}</strong><small>{item.evidence.length ? `Page ${item.evidence.map(e => e.page).join(', ')}` : 'No source excerpt located'}</small></span><span className={`badge ${badge[item.status]}`}>{labels[item.status]}</span><span className="chevron">›</span></button>)}</div>
           </div>
           <aside className="detail card" aria-live="polite">{active ? <>
             <div className="detail-title"><div><div className="eyebrow">SELECTED FINDING</div><h3>{active.clauseName}</h3></div><span className={`badge ${badge[active.status]}`}>{labels[active.status]}</span></div>
@@ -768,13 +799,13 @@ function App() {
             <div className="evidence-block"><div className="block-label">AI / EXTRACTION ASSISTANCE · SOURCE EVIDENCE <span>{active.evidence.length ? 'Exact text from the document' : 'No quote found'}</span></div>{active.evidence.length ? active.evidence.map((evidence, index) => <blockquote key={index}><span className="page-label">{evidence.estimatedPage ? `Approx. page ${evidence.page}` : `Page ${evidence.page}`}</span><p>{evidence.quote}</p></blockquote>) : <div className="empty-evidence">There is no excerpt to verify for this item. Please inspect the contract directly.</div>}</div>
             {savedSourcePath && (sourceLink ? <a className="source-link-button" href={sourceLink} target="_blank" rel="noreferrer">Open private source file ↗</a> : <button className="source-link-button" onClick={async () => { const { data } = await supabase.storage.from('contract-originals').createSignedUrl(savedSourcePath, 60); setSourceLink(data?.signedUrl || ''); }}>Create secure source link</button>)}
             <div className="comparison"><div className="block-label">PLAYBOOK POSITION · {active.positionSource || 'Illustrative sample position'}</div><p>{active.expectedSummary}</p><div className="block-label why-label">WHY IT WAS FLAGGED (ASSISTANCE ONLY)</div><p>{active.factualNote}</p></div>
-            {!can(effectiveRoleCode, 'editCounselFields') && (queue[active.clauseId]?.recommendation || queue[active.clauseId]?.riskLevel || queue[active.clauseId]?.proposedLanguage) && <div className="comparison" style={{ marginTop: 10 }}>
+            {effectiveRoleCode !== 'contracts_counsel' && (queue[active.clauseId]?.recommendation || queue[active.clauseId]?.riskLevel || queue[active.clauseId]?.proposedLanguage) && <div className="comparison" style={{ marginTop: 10 }}>
               <div className="block-label">CONTRACTS COUNSEL RECOMMENDATION</div>
               <p>{queue[active.clauseId]?.recommendation ? `${COUNSEL_RECOMMENDATIONS[queue[active.clauseId].recommendation] || queue[active.clauseId].recommendation}` : ''}{queue[active.clauseId]?.riskLevel ? ` · ${queue[active.clauseId].riskLevel} risk` : ''}</p>
               {queue[active.clauseId]?.counselExplanation && <p>{queue[active.clauseId].counselExplanation}</p>}
               {queue[active.clauseId]?.proposedLanguage && <p><strong>Proposed wording:</strong> {queue[active.clauseId].proposedLanguage}</p>}
             </div>}
-            <div className="review-actions"><div className="review-role"><span className="avatar small">{effectiveRole[0]}</span><span><strong>{effectiveRole}</strong><small>{roleInfo[effectiveRole]}</small></span></div><label className="field-label" htmlFor="review-note">Factual / reviewer note</label><textarea id="review-note" placeholder="Add a factual note or question for the next reviewer…" value={queue[active.clauseId]?.note || ''} onChange={e => setQueue(prev => ({ ...prev, [active.clauseId]: { ...(prev[active.clauseId] || {}), note: e.target.value } }))}/>
+            <div className="review-actions"><div className="review-role"><span className="avatar small">{effectiveRole[0]}</span><span><strong>{effectiveRole}</strong><small>{roleInfo[effectiveRole]}</small></span></div><label className="field-label" htmlFor="review-note">Factual / reviewer note</label><textarea id="review-note" placeholder="e.g. Section 6 caps liability at 3 months of fees paid instead of 12 months." value={queue[active.clauseId]?.note || ''} onChange={e => setQueue(prev => ({ ...prev, [active.clauseId]: { ...(prev[active.clauseId] || {}), note: e.target.value } }))}/>
               {can(effectiveRoleCode, 'assignFinding') && <div className="role-grid">
                 <label>Assign finding to
                   <select value={queue[active.clauseId]?.assignedRole || 'contracts_counsel'} onChange={e => setQueue(prev => ({ ...prev, [active.clauseId]: { ...(prev[active.clauseId] || {}), assignedRole: e.target.value } }))}>
@@ -785,7 +816,7 @@ function App() {
                   <input type="date" value={queue[active.clauseId]?.dueDate || ''} onChange={e => setQueue(prev => ({ ...prev, [active.clauseId]: { ...(prev[active.clauseId] || {}), dueDate: e.target.value } }))}/>
                 </label>
               </div>}
-              {can(effectiveRoleCode, 'editCounselFields') && <>
+              {effectiveRoleCode === 'contracts_counsel' && <>
                 <div className="role-grid">
                   <label>Risk assessment
                     <select id="risk-level" value={queue[active.clauseId]?.riskLevel || ''} onChange={e => setQueue(prev => ({ ...prev, [active.clauseId]: { ...(prev[active.clauseId] || {}), riskLevel: e.target.value } }))}>
@@ -830,12 +861,14 @@ function App() {
                 </>}
               </>}
               <div className="action-buttons">
-                {effectiveRoleCode === 'paralegal' ? <button onClick={() => queueAction('Flagged for lawyer review')}>Flag for review</button>
-                  : effectiveRoleCode === 'contract_manager' ? <><button onClick={() => queueAction('Assigned to reviewer')}>Assign reviewer</button><button className="subtle-button" onClick={() => queueAction('Assigned to contracts counsel')}>Route to contracts counsel</button></>
-                  : effectiveRoleCode === 'contracts_counsel' ? <><button className="primary" onClick={() => queueAction('Escalated to in-house counsel')}>Send to in-house counsel</button><button className="subtle-button" onClick={() => queueAction('Wording reviewed')}>Mark wording reviewed</button></>
-                  : <><button className="primary" onClick={() => queueAction('Decision recorded by in-house counsel')}>Record final decision</button><button className="subtle-button" onClick={() => queueAction('Returned for changes')}>Return for changes</button></>}
+                {effectiveRoleCode === 'paralegal' ? <button disabled={Boolean(supabase && !savedReviewId)} onClick={() => queueAction('Flagged for lawyer review')}>Flag for review</button>
+                  : effectiveRoleCode === 'contract_manager' ? <><button disabled={Boolean(supabase && !savedReviewId)} onClick={() => queueAction('Assigned to reviewer')}>Assign reviewer</button><button className="subtle-button" disabled={Boolean(supabase && !savedReviewId)} onClick={() => queueAction('Assigned to contracts counsel')}>Route to contracts counsel</button></>
+                  : effectiveRoleCode === 'contracts_counsel' ? <><button className="primary" disabled={Boolean(supabase && !savedReviewId)} onClick={() => queueAction('Escalated to in-house counsel')}>Send to in-house counsel</button><button className="subtle-button" disabled={Boolean(supabase && !savedReviewId)} onClick={() => queueAction('Wording reviewed')}>Mark wording reviewed</button></>
+                  : <><button className="primary" disabled={Boolean(supabase && !savedReviewId)} onClick={() => queueAction('Decision recorded by in-house counsel')}>Record final decision</button><button className="subtle-button" disabled={Boolean(supabase && !savedReviewId)} onClick={() => queueAction('Returned for changes')}>Return for changes</button></>}
               </div>
+              {supabase && !savedReviewId && <div className="alert error" style={{ marginLeft: 0 }}>{can(effectiveRoleCode, 'uploadContract') ? 'Step required: click “Save to organization” above before flagging or routing findings.' : 'Open a saved contract from Review queue to record counsel actions.'}</div>}
               {queue[active.clauseId]?.action && <div className="alert success">{queue[active.clauseId].action} · {supabase ? 'shared with your organization' : 'saved in this browser session'}.</div>}
+              {persistenceError && <div className="alert error" style={{ marginLeft: 0 }}>{persistenceError}</div>}
               {persistenceMessage && <div className="alert success">{persistenceMessage}</div>}
               {(() => {
                 const q = queue[active.clauseId] || {};
