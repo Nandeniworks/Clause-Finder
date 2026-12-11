@@ -17,10 +17,7 @@
 - [ ] Confirm users from one organization cannot read another organization's reviews, findings, or private originals.
 - [ ] Use the local role preview only for a fictional demonstration; it is not authentication.
 - [ ] Keep real confidential contracts out until the professor or organization approves the data-handling design.
-- [ ] Before Groq analysis, confirm the user explicitly opted in for that document and the endpoint verifies the user's Supabase membership.
-- [ ] Save extracted quotes/notes to the organization only when the team needs a shared review record.
-- [ ] Upload an original contract to private storage only when the uploader explicitly selects that option.
-- [ ] Never expose `GROQ_API_KEY` or a Supabase service-role key to browser code.
+- [ ] Never expose a Supabase service-role key to browser code.
 - [ ] Confirm the private Storage bucket remains private and signed links expire.
 
 ## Workflow roles

@@ -39,13 +39,7 @@ npm install
 npm run dev
 ```
 
-In another terminal, start the local API server so the Vite proxy can reach `/api/extract`:
-
-```sh
-npm run server
-```
-
-Open `http://127.0.0.1:5173`. Local clause matching works without an AI key. To use Groq during local development, set `GROQ_API_KEY` only in the server environment before starting the API process. In the app, enable Groq and consent for each selected contract; extracted text is then sent to Groq for suggestions, and every proposed quote is verified against the source text before display.
+Open `http://127.0.0.1:5173`. All contract parsing and clause matching run **100% locally in the browser**—no external AI API key is required.
 
 ## Supabase setup
 
@@ -63,25 +57,17 @@ Open `http://127.0.0.1:5173`. Local clause matching works without an AI key. To 
    values ('<ORG_UUID>', '<AUTH_USER_UUID>', 'paralegal');
    ```
    Valid `role` values: `'paralegal'`, `'contract_manager'`, `'contracts_counsel'`, `'in_house_counsel'`. Do not let users assign themselves roles.
-4. Create a `.env.local` file based on `.env.example` with `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` (and `SUPABASE_URL`, `SUPABASE_ANON_KEY` for local server API testing). The anon/publishable key is expected in a browser; never put a service-role key or `GROQ_API_KEY` in a `VITE_` variable.
+4. Create a `.env.local` file based on `.env.example` with `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`. The anon/publishable key is expected in a browser; never put a service-role key in a `VITE_` variable.
 5. For a Vercel deployment with sign-in and local clause matching, add these **Production** environment variables before building:
-   - Required in the browser: `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` (the publishable/anon key), `VITE_ENABLE_CLOUD_AI=false`.
+   - Required in the browser: `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` (the publishable/anon key).
    - The Supabase URL and publishable/anon key are safe for browser use when the database is protected by the supplied RLS policies. Never use a Supabase service-role key here.
    - The production app blocks access if the Supabase browser settings are missing; it will not fall back to the local demo-role picker.
-   - With cloud AI disabled, no Groq key or server-only Supabase variables are needed. If cloud AI is enabled later, set server-only `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `GROQ_API_KEY`, and `ENABLE_CLOUD_AI=true`; set `VITE_ENABLE_CLOUD_AI=true` for the client. Never prefix these server secrets with `VITE_`.
 
 The migration uses a private Storage bucket. Saving findings stores source excerpts and review notes; that information can itself be confidential. Saving the original contract is a separate opt-in action. Use fictional data until your professor or organization approves how this prototype should handle real contracts.
 
-## Groq setup
-
-- Keep `GROQ_API_KEY` as a server-side environment variable only.
-- Set `GROQ_MODEL` if you want to change the default structured-output model.
-- For Vercel, enable the browser AI option only after setting `VITE_ENABLE_CLOUD_AI=true` and `ENABLE_CLOUD_AI=true`, configuring Supabase, and verifying the migration and role policies.
-- The production endpoint verifies the Supabase access token and requires a paralegal or contract manager membership in the selected organization before forwarding extracted contract text.
-
 ## Vercel deployment
 
-`vercel.json` builds the Vite app to `dist`; `api/extract.js` is the serverless Groq endpoint. Configure the Supabase environment variables above and Supabase **Site URL**/**Redirect URLs** for the final Vercel domain before testing invitation, verification, and password-reset emails. Keep hosted AI disabled until authentication, membership, row-level security, and private storage have been verified. Do not use the local role preview as a security mechanism.
+`vercel.json` builds the Vite app to `dist`. Configure `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` above and Supabase **Site URL**/**Redirect URLs** for the final Vercel domain before testing invitation, verification, and password-reset emails. Do not use the local role preview as a security mechanism.
 
 ## Deliverables and safeguards
 
