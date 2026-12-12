@@ -1,0 +1,97 @@
+<mxfile host="app.diagrams.net" modified="2026-12-12T05:38:00.000Z" agent="Clause Finder" version="24.7.17">
+  <diagram id="clause-finder-workflow" name="Clause Finder Workflow">
+    <mxGraphModel dx="1200" dy="760" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1169" pageHeight="620" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <!-- Title -->
+        <mxCell id="title" value="Clause Finder — End-to-End Contract Review Workflow" style="text;html=1;align=center;verticalAlign=middle;resizable=0;points=[];autosize=1;strokeColor=none;fillColor=none;fontSize=20;fontStyle=1;fontColor=#2b1e16;" vertex="1" parent="1">
+          <mxGeometry x="305" y="20" width="560" height="36" as="geometry" />
+        </mxCell>
+        <mxCell id="subtitle" value="100% Local Browser Clause Extraction · Role-Based Human Review in Supabase · No Legal Advice" style="text;html=1;align=center;verticalAlign=middle;resizable=0;points=[];autosize=1;strokeColor=none;fillColor=none;fontSize=12;fontColor=#695b4f;" vertex="1" parent="1">
+          <mxGeometry x="300" y="54" width="570" height="24" as="geometry" />
+        </mxCell>
+
+        <!-- Row 1: Local Processing & Extraction Pipeline -->
+        <mxCell id="s1" value="1. Upload Contract&#xa;(PDF, DOCX, TXT)&#xa;Original kept untouched" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fffdfa;strokeColor=#9a7b47;strokeWidth=1.5;fontColor=#2b1e16;fontSize=12;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="40" y="120" width="180" height="76" as="geometry" />
+        </mxCell>
+        <mxCell id="s2" value="2. Local Parser&#xa;Page-by-page text&#xa;+ SHA-256 hash" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fffdfa;strokeColor=#9a7b47;strokeWidth=1.5;fontColor=#2b1e16;fontSize=12;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="260" y="120" width="180" height="76" as="geometry" />
+        </mxCell>
+        <mxCell id="s3" value="3. Clause Analyzer&#xa;Heading split · Verbatim quote&#xa;Playbook comparison" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fffdfa;strokeColor=#9a7b47;strokeWidth=1.5;fontColor=#2b1e16;fontSize=12;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="480" y="120" width="190" height="76" as="geometry" />
+        </mxCell>
+        <mxCell id="s4" value="4. Status Triage&#xa;Found · Deviation&#xa;Missing · Needs review" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fbf0df;strokeColor=#865326;strokeWidth=1.5;fontColor=#2b1e16;fontSize=12;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="710" y="120" width="180" height="76" as="geometry" />
+        </mxCell>
+        <mxCell id="s5" value="5. Shared Review Queue&#xa;Supabase RLS + Org Isolation&#xa;+ Audit Trail" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#edf4ed;strokeColor=#3f694b;strokeWidth=1.5;fontColor=#2b1e16;fontSize=12;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="930" y="120" width="190" height="76" as="geometry" />
+        </mxCell>
+
+        <!-- Row 1 Arrows -->
+        <mxCell id="e1" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#4a342a;strokeWidth=1.5;endArrow=block;endFill=1;" edge="1" parent="1" source="s1" target="s2">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e2" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#4a342a;strokeWidth=1.5;endArrow=block;endFill=1;" edge="1" parent="1" source="s2" target="s3">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e3" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#4a342a;strokeWidth=1.5;endArrow=block;endFill=1;" edge="1" parent="1" source="s3" target="s4">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e4" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#4a342a;strokeWidth=1.5;endArrow=block;endFill=1;" edge="1" parent="1" source="s4" target="s5">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- Row 2: 4-Role Human Review Workflow -->
+        <mxCell id="r1" value="Paralegal&#xa;• Completeness check&#xa;• Flag clauses &amp; notes&#xa;(No legal decisions)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#faf7f1;strokeColor=#4a342a;strokeWidth=1.5;fontColor=#2b1e16;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="90" y="290" width="210" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="r2" value="Contract Manager&#xa;• Assign reviewers &amp; dates&#xa;• Request missing docs&#xa;• Route to counsel" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#faf7f1;strokeColor=#4a342a;strokeWidth=1.5;fontColor=#2b1e16;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="350" y="290" width="210" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="r3" value="Contracts Counsel&#xa;• Assess risk &amp; explain&#xa;• Recommend &amp; draft wording&#xa;• Send to In-house Counsel" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#faf7f1;strokeColor=#4a342a;strokeWidth=1.5;fontColor=#2b1e16;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="610" y="290" width="210" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="r4" value="In-house Counsel&#xa;• Final decision: Approved /&#xa;  Changes / More review&#xa;• Rationale &amp; decision log" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f3ede2;strokeColor=#2b1e16;strokeWidth=2;fontColor=#2b1e16;fontSize=12;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="870" y="290" width="220" height="90" as="geometry" />
+        </mxCell>
+
+        <!-- Connect Queue to Paralegal and Role-to-Role Flow -->
+        <mxCell id="e5" value="Save &amp; Route" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#3f694b;strokeWidth=1.5;endArrow=block;endFill=1;fontSize=11;fontColor=#3f694b;" edge="1" parent="1" source="s5" target="r1">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1025" y="240" />
+              <mxPoint x="195" y="240" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e6" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#4a342a;strokeWidth=1.5;endArrow=block;endFill=1;" edge="1" parent="1" source="r1" target="r2">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e7" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#4a342a;strokeWidth=1.5;endArrow=block;endFill=1;" edge="1" parent="1" source="r2" target="r3">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e8" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#4a342a;strokeWidth=1.5;endArrow=block;endFill=1;" edge="1" parent="1" source="r3" target="r4">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- Reopen / Follow-up Loop -->
+        <mxCell id="e9" value="Changes required / Follow-up (preserves prior decision history)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;dashed=1;strokeColor=#865326;strokeWidth=1.5;endArrow=block;endFill=1;fontSize=11;fontColor=#865326;" edge="1" parent="1" source="r4" target="r3">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="980" y="430" />
+              <mxPoint x="715" y="430" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+
+        <!-- Footer Note -->
+        <mxCell id="note" value="Review assistance only — Clause Finder never invents quotes or makes legal decisions; qualified human reviewers decide." style="text;html=1;align=center;verticalAlign=middle;resizable=0;points=[];autosize=1;strokeColor=none;fillColor=none;fontSize=11;fontStyle=2;fontColor=#695b4f;" vertex="1" parent="1">
+          <mxGeometry x="255" y="475" width="660" height="24" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
